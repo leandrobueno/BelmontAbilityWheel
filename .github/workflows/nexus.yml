@@ -1,0 +1,215 @@
+name: Publish to Nexus Mods
+
+# Sends the zips of a GitHub release to the mod's page on Nexus Mods as new
+# versions of the two existing files, with the version number and changelog.
+#
+# Runs by itself when a release is published (not for pre-releases), and by
+# hand from the Actions tab for any existing release. A run by hand only
+# checks and reports what it would send unless "Upload to Nexus Mods" is ticked.
+#
+# What a release needs (the tag v1.8.1 gives version 1.8.1):
+#   AbilityWheel-<version>.zip                      the mod alone
+#   AbilityWheel-<version>-with-BelmontUI-<v>.zip   the mod with Belmont UI
+#   nexus-changelog.txt                             optional: plain text for the
+#                                                   Nexus changelog. Without it
+#                                                   the files go up with none.
+#
+# Set up once:
+#   1. Create an API key at https://www.nexusmods.com/settings/api-keys and save
+#      it as the repository secret NEXUSMODS_API_KEY.
+#   2. Fill in MOD_ID and the two FILE_IDs below. They are shown with "Advanced"
+#      ticked on the mod page's Files tab, and in the edit menu of Manage Files.
+#
+# The zips are built and tested on a PC, not here: the mod compiles against the
+# game's own assemblies, which GitHub's machines don't have.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (for example v1.8.1)
+        required: true
+        type: string
+      upload:
+        description: Upload to Nexus Mods (off = only check and report)
+        type: boolean
+        default: false
+      files:
+        description: Which file to send (to finish a run that failed half way)
+        type: choice
+        default: both
+        options:
+          - both
+          - mod alone
+          - mod with Belmont UI
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus
+  cancel-in-progress: false
+
+env:
+  # "Unique Mod ID" from Advanced on the Files tab (page: .../mods/84)
+  MOD_ID: "44817983733844"
+
+  # The mod alone. Name and description are what the Files tab shows; both are
+  # sent with every upload, so keep them as the page should show them.
+  # {belmontui} becomes the Belmont UI version in the second zip's name.
+  FILE_ID: "8192856"
+  FILE_NAME: "AbilityWheel - Standalone"
+  FILE_DESCRIPTION: "Use this option if you don't want the Mod Settings in-game menu. All config is done in file."
+  # main, optional or miscellaneous
+  FILE_CATEGORY: "main"
+
+  # The mod with Belmont UI.
+  BUNDLE_FILE_ID: "8194926"
+  BUNDLE_FILE_NAME: "AbilityWheel plus Mod Settings Menu"
+  BUNDLE_FILE_DESCRIPTION: "Use this option if you want the in-game Mod Settings Menu. The download already includes the necessary dependency."
+  BUNDLE_FILE_CATEGORY: "main"
+
+  # Move the versions these replace to the page's archive.
+  ARCHIVE_PREVIOUS: "true"
+
+jobs:
+  publish:
+    name: Upload to Nexus Mods
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+      UPLOAD: ${{ github.event_name == 'release' || inputs.upload }}
+      FILES: ${{ github.event_name == 'workflow_dispatch' && inputs.files || 'both' }}
+    steps:
+      - name: Download the release's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets
+          ls -l assets
+
+      - name: Check what will be sent
+        id: check
+        env:
+          HAS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          fail() { echo "::error::$1"; exit 1; }
+          # Something the upload needs: an error when uploading, a warning when only checking.
+          need() { if [[ "$UPLOAD" == "true" ]]; then fail "$1"; else echo "::warning::$1"; fi; }
+
+          version="${TAG#v}"
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || fail "The tag '$TAG' is not a version tag like v1.2.3."
+
+          zip="assets/AbilityWheel-$version.zip"
+          [[ -f "$zip" ]] || fail "The release $TAG has no file named AbilityWheel-$version.zip."
+
+          bundles=(assets/AbilityWheel-"$version"-with-BelmontUI-*.zip)
+          (( ${#bundles[@]} == 1 )) || fail "The release $TAG must have exactly one AbilityWheel-$version-with-BelmontUI-<version>.zip; it has ${#bundles[@]}."
+          bundle="${bundles[0]}"
+          belmontui="${bundle##*-with-BelmontUI-}"
+          belmontui="${belmontui%.zip}"
+          [[ "$belmontui" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || fail "No Belmont UI version in the name $(basename "$bundle")."
+
+          send_mod=true
+          send_bundle=true
+          if [[ "$FILES" == "mod with Belmont UI" ]]; then send_mod=false; fi
+          if [[ "$FILES" == "mod alone" ]]; then send_bundle=false; fi
+
+          [[ -n "$MOD_ID" ]] || need "MOD_ID is empty in .github/workflows/nexus.yml."
+          if [[ "$send_mod" == "true" && -z "$FILE_ID" ]]; then need "FILE_ID is empty in .github/workflows/nexus.yml."; fi
+          if [[ "$send_bundle" == "true" && -z "$BUNDLE_FILE_ID" ]]; then need "BUNDLE_FILE_ID is empty in .github/workflows/nexus.yml."; fi
+          [[ "$HAS_API_KEY" == "true" ]] || need "The repository secret NEXUSMODS_API_KEY is not set."
+
+          description="${FILE_DESCRIPTION//\{belmontui\}/$belmontui}"
+          bundle_description="${BUNDLE_FILE_DESCRIPTION//\{belmontui\}/$belmontui}"
+
+          # The changelog belongs to the mod's version, so it is sent once, with the mod alone.
+          changelog=""
+          if [[ -s assets/nexus-changelog.txt ]]; then
+            changelog="$(tr -d '\r' < assets/nexus-changelog.txt)"
+          else
+            echo "::warning::The release $TAG has no nexus-changelog.txt, so no changelog is sent to Nexus Mods."
+          fi
+
+          delimiter="END_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          {
+            echo "version=$version"
+            echo "zip=$zip"
+            echo "bundle=$bundle"
+            echo "send_mod=$send_mod"
+            echo "send_bundle=$send_bundle"
+            echo "description=$description"
+            echo "bundle_description=$bundle_description"
+            echo "changelog<<$delimiter"
+            echo "$changelog"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+          row() { # label, send, file id, zip, name, description, category
+            echo "| $1 | $2 | ${3:-not set} | $(basename "$4"), $(stat -c %s "$4") bytes | $(sha256sum "$4" | cut -c1-16)... | $5 | ${6:-none} | $7 |"
+          }
+          {
+            if [[ "$UPLOAD" == "true" ]]; then
+              echo "## Uploading $TAG to Nexus Mods"
+            else
+              echo "## Check only: nothing is uploaded"
+            fi
+            echo
+            echo "Mod ${MOD_ID:-not set}, version $version, archive the previous versions: $ARCHIVE_PREVIOUS."
+            echo
+            echo "| | Send | File | Zip | SHA-256 | Name | Description | Category |"
+            echo "|---|---|---|---|---|---|---|---|"
+            row "Mod alone" "$send_mod" "$FILE_ID" "$zip" "$FILE_NAME" "$description" "$FILE_CATEGORY"
+            row "With Belmont UI" "$send_bundle" "$BUNDLE_FILE_ID" "$bundle" "$BUNDLE_FILE_NAME" "$bundle_description" "$BUNDLE_FILE_CATEGORY"
+            echo
+            echo "### Changelog"
+            echo
+            if [[ -z "$changelog" ]]; then
+              echo "None."
+            elif [[ "$send_mod" != "true" ]]; then
+              echo "Not sent in this run: it goes with the mod alone."
+            else
+              echo '```text'
+              echo "$changelog"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # v1.0.0-beta.11, pinned to its commit because these steps hold the API key.
+      - name: Upload the mod alone
+        if: env.UPLOAD == 'true' && steps.check.outputs.send_mod == 'true'
+        uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          mod_id: ${{ env.MOD_ID }}
+          file_id: ${{ env.FILE_ID }}
+          filename: ${{ steps.check.outputs.zip }}
+          version: ${{ steps.check.outputs.version }}
+          display_name: ${{ env.FILE_NAME }}
+          description: ${{ steps.check.outputs.description }}
+          category: ${{ env.FILE_CATEGORY }}
+          archive_existing_version: ${{ env.ARCHIVE_PREVIOUS }}
+          update_mod_version: true
+          changelog: ${{ steps.check.outputs.changelog }}
+
+      - name: Upload the mod with Belmont UI
+        if: env.UPLOAD == 'true' && steps.check.outputs.send_bundle == 'true'
+        uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          file_id: ${{ env.BUNDLE_FILE_ID }}
+          filename: ${{ steps.check.outputs.bundle }}
+          version: ${{ steps.check.outputs.version }}
+          display_name: ${{ env.BUNDLE_FILE_NAME }}
+          description: ${{ steps.check.outputs.bundle_description }}
+          category: ${{ env.BUNDLE_FILE_CATEGORY }}
+          archive_existing_version: ${{ env.ARCHIVE_PREVIOUS }}
+          update_mod_version: false
