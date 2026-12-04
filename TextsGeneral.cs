@@ -16,17 +16,17 @@ internal static partial class Texts
 
     internal static readonly T Summary = new()
     {
-        ["en"] = "Cast up to 4 Tarot spells and switch between 4 weapons: hold the wheel button and press a slot's button.",
-        ["fr"] = "Lancez jusqu'à 4 sorts du Tarot et changez parmi 4 armes : maintenez le bouton de la roue et appuyez sur le bouton d'un emplacement.",
-        ["de"] = "Wirke bis zu 4 Tarot-Zauber und wechsle zwischen 4 Waffen: Halte die Radtaste und drücke die Taste eines Platzes.",
-        ["es"] = "Lanza hasta 4 hechizos del Tarot y cambia entre 4 armas: mantén el botón de la rueda y pulsa el botón de una casilla.",
-        ["it"] = "Lancia fino a 4 incantesimi dei Tarocchi e passa tra 4 armi: tieni premuto il tasto della ruota e premi il tasto di uno slot.",
-        ["pt-BR"] = "Lance até 4 feitiços do Tarô e troque entre 4 armas: segure o botão da roda e aperte o botão de um espaço.",
-        ["ru"] = "До 4 заклинаний Таро и 4 вида оружия: удерживайте кнопку колеса и нажмите кнопку ячейки.",
-        ["ja"] = "タロットのスペル4つと武器4つを切り替えられます：ホイールボタンを押しながらスロットのボタンを押します。",
-        ["ko"] = "타로 주문 4개와 무기 4개를 사용합니다: 바퀴 버튼을 누른 채 슬롯 버튼을 누르세요.",
-        ["zh-CN"] = "快速施放 4 张塔罗牌的法术并切换 4 把武器:按住轮盘键再按对应位置的按键。",
-        ["zh-TW"] = "快速使用 4 張塔羅牌的法術並切換 4 把武器：按住輪盤鍵再按對應位置的按鍵。",
+        ["en"] = "Up to 8 Tarot cards and weapons at hand, in any mix: hold the wheel button and press a slot's button.",
+        ["fr"] = "Jusqu'à 8 cartes du Tarot et armes à portée de main, dans n'importe quelle combinaison : maintenez le bouton de la roue et appuyez sur le bouton d'un emplacement.",
+        ["de"] = "Bis zu 8 Tarot-Karten und Waffen griffbereit, beliebig gemischt: Halte die Radtaste und drücke die Taste eines Platzes.",
+        ["es"] = "Hasta 8 cartas del Tarot y armas a mano, en cualquier combinación: mantén el botón de la rueda y pulsa el botón de una casilla.",
+        ["it"] = "Fino a 8 carte dei Tarocchi e armi a portata di mano, in qualsiasi combinazione: tieni premuto il tasto della ruota e premi il tasto di uno slot.",
+        ["pt-BR"] = "Até 8 cartas do Tarô e armas à mão, em qualquer combinação: segure o botão da roda e aperte o botão de um espaço.",
+        ["ru"] = "До 8 карт Таро и видов оружия под рукой, в любом сочетании: удерживайте кнопку колеса и нажмите кнопку ячейки.",
+        ["ja"] = "タロットのカードと武器を合わせて8つまで、好きな組み合わせで使えます：ホイールボタンを押しながらスロットのボタンを押します。",
+        ["ko"] = "타로 카드와 무기를 합쳐 8개까지 원하는 조합으로 사용합니다: 바퀴 버튼을 누른 채 슬롯 버튼을 누르세요.",
+        ["zh-CN"] = "最多可放入 8 张塔罗牌或武器,任意搭配:按住轮盘键再按对应位置的按键。",
+        ["zh-TW"] = "最多可放入 8 張塔羅牌或武器，任意搭配：按住輪盤鍵再按對應位置的按鍵。",
     };
 
     internal static readonly T PinY = new()
@@ -54,16 +54,16 @@ internal static partial class Texts
 
     internal static readonly T ButtonLabelsHint = new()
     {
-        ["en"] = "When each card shows its button (or its key after using the keyboard). Always shown while putting a card or weapon on the wheel.",
-        ["fr"] = "Quand chaque carte affiche son bouton (ou sa touche après usage du clavier). Toujours affiché quand vous placez une carte ou une arme sur la roue.",
-        ["de"] = "Wann jede Karte ihre Taste zeigt (nach Tastaturnutzung ihre Tastaturtaste). Beim Platzieren einer Karte oder Waffe auf dem Rad immer sichtbar.",
-        ["es"] = "Cuándo muestra cada carta su botón (o su tecla tras usar el teclado). Siempre visible al poner una carta o un arma en la rueda.",
-        ["it"] = "Quando ogni carta mostra il suo tasto (o il tasto della tastiera dopo averla usata). Sempre visibile quando metti una carta o un'arma sulla ruota.",
-        ["pt-BR"] = "Quando cada carta mostra seu botão (ou sua tecla após usar o teclado). Sempre visível ao colocar uma carta ou arma na roda.",
-        ["ru"] = "Когда карты показывают свои кнопки (или клавиши после использования клавиатуры). Всегда видны, когда вы назначаете карту или оружие на колесо.",
-        ["ja"] = "各カードにボタン（キーボード使用後はキー）を表示するタイミング。カードや武器をホイールに入れる間は常に表示されます。",
-        ["ko"] = "각 카드에 버튼(키보드 사용 후에는 키)을 표시하는 시점입니다. 카드나 무기를 바퀴에 넣는 동안에는 항상 표시됩니다.",
-        ["zh-CN"] = "何时在卡牌上显示对应按键(使用键盘时为键盘按键)。放入轮盘时始终显示。",
-        ["zh-TW"] = "何時在卡牌上顯示對應按鍵（使用鍵盤時為鍵盤按鍵）。放入輪盤時始終顯示。",
+        ["en"] = "When each slot shows its button (or its key after using the keyboard). Always shown while putting a card or weapon on the wheel.",
+        ["fr"] = "Quand chaque emplacement affiche son bouton (ou sa touche après usage du clavier). Toujours affiché quand vous placez une carte ou une arme sur la roue.",
+        ["de"] = "Wann jeder Platz seine Taste zeigt (nach Tastaturnutzung seine Tastaturtaste). Beim Platzieren einer Karte oder Waffe auf dem Rad immer sichtbar.",
+        ["es"] = "Cuándo muestra cada casilla su botón (o su tecla tras usar el teclado). Siempre visible al poner una carta o un arma en la rueda.",
+        ["it"] = "Quando ogni slot mostra il suo tasto (o il tasto della tastiera dopo averla usata). Sempre visibile quando metti una carta o un'arma sulla ruota.",
+        ["pt-BR"] = "Quando cada espaço mostra seu botão (ou sua tecla após usar o teclado). Sempre visível ao colocar uma carta ou arma na roda.",
+        ["ru"] = "Когда ячейки показывают свои кнопки (или клавиши после использования клавиатуры). Всегда видны, когда вы назначаете карту или оружие на колесо.",
+        ["ja"] = "各スロットにボタン（キーボード使用後はキー）を表示するタイミング。カードや武器をホイールに入れる間は常に表示されます。",
+        ["ko"] = "각 슬롯에 버튼(키보드 사용 후에는 키)을 표시하는 시점입니다. 카드나 무기를 바퀴에 넣는 동안에는 항상 표시됩니다.",
+        ["zh-CN"] = "何时在位置上显示对应按键(使用键盘时为键盘按键)。放入轮盘时始终显示。",
+        ["zh-TW"] = "何時在位置上顯示對應按鍵（使用鍵盤時為鍵盤按鍵）。放入輪盤時始終顯示。",
     };
 }

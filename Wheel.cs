@@ -27,7 +27,17 @@ public partial class Wheel : MonoBehaviour
 
     internal static Wheel Instance;
 
+    // Two wheels of four slots. A slot takes a card or a weapon, whichever the player puts there:
+    // its button casts the card or switches to the weapon. Slots 0-3 are the first wheel's (the
+    // wheel button's), 4-7 the second's.
+    internal const int PerWheel = 4;
+    internal const int SlotCount = 2 * PerWheel;
+
+    // Only the config keys still go by these (SlotY, SlotKeyX...).
     internal static readonly string[] SlotLabels = { "Y", "X", "B", "A" };
+
+    // A slot as the log and the settings page number it.
+    private static string SlotName(int slot) => "slot " + (slot + 1);
 
     // A cast refused because Rose is busy is retried this long, as the game buffers a press.
     private const float RetrySeconds = 0.25f;
@@ -52,6 +62,7 @@ public partial class Wheel : MonoBehaviour
     private int _modifierDownFrame;
     private int _lastWheelPressFrame = -1;
     private int _pendingSlot = -1;
+    private bool _pendingSelect;   // the pending press only equips the card (the D-pad's up and down)
     private readonly List<string> _heldBackActions = new();
     private readonly HashSet<string> _swallowed = new();   // press kept from the game, so its release is too
     private readonly Dictionary<string, int> _releaseSwallowedFrame = new();
@@ -72,17 +83,28 @@ public partial class Wheel : MonoBehaviour
     private float _loanedAt;
     private float _loanLastSeen;
 
-    private readonly SpellItemData[] _slotSpells = new SpellItemData[4];
-    private readonly int[] _slotCosts = new int[4];
+    // Every slot's item, and again by its type: at most one of the two typed entries is set.
+    private readonly ItemData[] _slotItems = new ItemData[SlotCount];
+    private readonly SpellItemData[] _slotSpells = new SpellItemData[SlotCount];
+    private readonly int[] _slotCosts = new int[SlotCount];   // -1: no cost to show (a weapon, or nothing)
     private Hud _hud;
     private bool _hudBroken;
 
     // How long the wheel shows after a slot is used without holding a wheel button.
     private const float FlashSeconds = 1.2f;
     private float _flashUntil;
-    // With the wheels swapped the HUD shows the weapon wheel: a spell slot just used shows the
-    // spell wheel for a moment, as a weapon switch shows the weapon wheel otherwise.
-    private float _showSpellsUntil;
+    // A slot just used shows its wheel for a moment where the HUD would show the other one (or,
+    // with the D-pad switching, only what is equipped): the new weapon can be seen, and where a
+    // switch landed.
+    private float _usedUntil;
+    private int _usedWheel;
+
+    // The D-pad view: what Rose holds now, a weapon and a card.
+    private readonly ItemData[] _heldItems = new ItemData[PerWheel];
+    private readonly WeaponItemData[] _heldWeapons = new WeaponItemData[PerWheel];
+    private readonly int[] _heldCosts = { -1, -1, -1, -1 };
+    private readonly string[] _heldLabels = { "", "", "", "" };
+    private static readonly Color[] White = { Color.white, Color.white, Color.white, Color.white };
 
     private const float TraceSeconds = 4f;
     private ActionInputState _spellState;
@@ -119,9 +141,9 @@ public partial class Wheel : MonoBehaviour
             TrackModifier();
             TrackPage();
             PollPadSlots();
+            PollCycle();
+            PollSlotKeys();
             _markInput = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (_pendingWeaponSlot < 0)
-                PollWeaponKeys();
             if (_pendingWeaponSlot >= 0)
             {
                 int weaponSlot = _pendingWeaponSlot;
@@ -133,13 +155,13 @@ public partial class Wheel : MonoBehaviour
                 UpdateWeaponSwitch();
             }
             _markWeapons = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (_pendingSlot < 0)
-                PollSlotKeys();
             if (_pendingSlot >= 0)
             {
                 int slot = _pendingSlot;
+                bool select = _pendingSelect;
                 _pendingSlot = -1;
-                StartCast(slot);
+                _pendingSelect = false;
+                StartCast(slot, select);
             }
             else if (_castSpell != null && Time.unscaledTime >= _nextTry)
             {
@@ -199,9 +221,9 @@ public partial class Wheel : MonoBehaviour
 
             bool sameDevice = control.device != null && control.device.Pointer == modifier.device.Pointer;
 
-            // The weapon page's own button, like the wheel button.
-            var weaponButton = WeaponButton();
-            if (weaponButton != null && control.Pointer == weaponButton.Pointer)
+            // The second wheel's own button, like the wheel button.
+            var secondButton = SecondButton();
+            if (secondButton != null && control.Pointer == secondButton.Pointer)
             {
                 if (!_weaponHeldBack.Contains(name))
                     _weaponHeldBack.Add(name);
@@ -209,7 +231,7 @@ public partial class Wheel : MonoBehaviour
                 return false;
             }
 
-            // LB pressed while the wheel button is down opens the weapon page instead of drinking
+            // LB pressed while the wheel button is down opens the second wheel instead of drinking
             // (or, with TapToSwitch, turns the wheel: TrackPage does that). The wheel counts as
             // used, so the wheel button's release won't replay Interact.
             var page = PageButton();
@@ -220,19 +242,18 @@ public partial class Wheel : MonoBehaviour
                 if (!_pageOpen && !Plugin.TapToSwitch.Value)
                 {
                     _pageOpen = true;
-                    Plugin.Logger.LogDebug($"[weapon] page open ({name} held back)");
+                    Plugin.Logger.LogDebug($"[wheel] second wheel open ({name} held back)");
                 }
                 return false;
             }
 
             // A slot button while its wheel is held belongs to the wheel; PollPadSlots acts on it.
             bool wheelHeld = modifier.isPressed;
-            bool otherHeld = Merged ? wheelHeld : _pageOpen || (weaponButton != null && weaponButton.isPressed);
+            bool otherHeld = Merged ? wheelHeld : _pageOpen || (secondButton != null && secondButton.isPressed);
             bool swapped = Swapped;
-            bool spellHeld = swapped ? otherHeld : wheelHeld;
-            bool weaponsHeld = swapped ? wheelHeld : otherHeld;
-            if (sameDevice && ((spellHeld && IsSlotButton(control, Plugin.SlotButtons)) ||
-                    (weaponsHeld && IsSlotButton(control, Plugin.WeaponSlotButtons))))
+            bool firstHeld = swapped ? otherHeld : wheelHeld;
+            bool secondHeld = swapped ? wheelHeld : otherHeld;
+            if (sameDevice && ((firstHeld && IsSlotButton(control, 0)) || (secondHeld && IsSlotButton(control, 1))))
             {
                 _swallowed.Add(name);
                 return false;
@@ -309,7 +330,6 @@ public partial class Wheel : MonoBehaviour
             $"[wheel] ready on '{entity.gameObject.name}', casting through {trigger.name}, " +
             $"home card {_home?.itemID ?? "none"}, weapon {inventoryComponent.inventory.GetEquippedWeapon()?.itemID ?? "none"}");
         RefreshSlots();
-        RefreshWeapons();
         LoadWheelItems("a save was loaded");
         return true;
     }
@@ -357,6 +377,7 @@ public partial class Wheel : MonoBehaviour
         _spellTrigger = null;
         _modifierDown = false;
         _pendingSlot = -1;
+        _pendingSelect = false;
         _castSpell = null;
         _holdControl = null;
         _pendingControl = null;
@@ -366,7 +387,7 @@ public partial class Wheel : MonoBehaviour
         _heldBackActions.Clear();
         _swallowed.Clear();
         _flashUntil = 0f;
-        _showSpellsUntil = 0f;
+        _usedUntil = 0f;
         ForgetWeapons();
         CancelAssign();
         HideHud();
@@ -489,7 +510,7 @@ public partial class Wheel : MonoBehaviour
 
         if (_castSpell != null)
         {
-            Plugin.Logger.LogInfo($"[cast] {SlotLabels[_castSlot]} {_castSpell.itemID} dropped: {reason}");
+            Plugin.Logger.LogInfo($"[cast] {SlotName(_castSlot)} {_castSpell.itemID} dropped: {reason}");
             _castSpell = null;
             DropHold();
         }
@@ -541,11 +562,11 @@ public partial class Wheel : MonoBehaviour
     }
 
     [HideFromIl2Cpp]
-    private static bool IsSlotButton(InputControl control, ConfigEntry<string>[] slots)
+    private static bool IsSlotButton(InputControl control, int wheel)
     {
-        foreach (var entry in slots)
+        for (int slot = wheel * PerWheel; slot < (wheel + 1) * PerWheel; slot++)
         {
-            var button = PadButton(entry.Value);
+            var button = PadButton(Plugin.SlotButtons[slot].Value);
             if (button != null && button.Pointer == control.Pointer)
                 return true;
         }
@@ -554,12 +575,17 @@ public partial class Wheel : MonoBehaviour
 
     // Both wheels at once on the wheel button, each slot on its own button (Bindings checks that).
     [HideFromIl2Cpp]
-    private static bool Merged => Plugin.MergedWheels.Value && Plugin.WeaponPage.Value;
+    private static bool Merged => Plugin.MergedWheels.Value && Plugin.SecondWheel.Value;
 
-    // The wheel button opens the weapon wheel and the weapon button the spell wheel. Like the weapon
-    // wheel itself, only once a weapon slot is filled: until then the wheel button casts spells.
+    // The wheel button opens the second wheel and the second wheel's button the first. Like the
+    // second wheel itself, only once one of its slots is filled: until then the wheel button opens
+    // the first.
     [HideFromIl2Cpp]
-    private bool Swapped => Plugin.SwapWheels.Value && !Merged && HasWeapons;
+    private bool Swapped => Plugin.SwapWheels.Value && !Merged && HasSecond;
+
+    // The wheel the wheel button opens, and the HUD shows when nothing says otherwise.
+    [HideFromIl2Cpp]
+    private int MainWheel => Swapped ? 1 : 0;
 
     // Slots that SlotsWithoutHolding lets work on their own: the game only uses the D-pad and the
     // right stick for things the mod can keep from it (Move and the camera).
@@ -567,55 +593,50 @@ public partial class Wheel : MonoBehaviour
     private static bool IsDirect(string control) =>
         control.StartsWith("dpad/", StringComparison.Ordinal) || control.StartsWith("rightStick/", StringComparison.Ordinal);
 
-    // Which wheels take slot presses now. spells / weapons: that wheel is held open, so all of its
+    // Which wheels take slot presses now. first / second: that wheel is held open, so all of its
     // slot buttons count. direct: no wheel button is down and SlotsWithoutHolding is on, so the
     // D-pad and right-stick slots of both wheels count.
     [HideFromIl2Cpp]
-    private void LiveWheels(out bool spells, out bool weapons, out bool direct)
+    private void LiveWheels(out bool first, out bool second, out bool direct)
     {
         bool merged = Merged;
         bool other = !merged && _pageOpen;
         bool wheel = _modifierDown && !other;
         bool swapped = Swapped;
-        spells = merged ? _modifierDown : swapped ? other : wheel;
-        weapons = merged ? _modifierDown : swapped ? wheel : other;
+        first = merged ? _modifierDown : swapped ? other : wheel;
+        second = merged ? _modifierDown : swapped ? wheel : other;
         direct = Plugin.NoHold.Value && !_modifierDown && !_weaponDown && !other;
     }
 
-    // A slot button pressed while its wheel is held: Y/X/B/A by default, the D-pad for the merged
-    // weapon wheel. Polled rather than taken from the game's input, which never sees the D-pad or
-    // the right stick as buttons (they're Move and the camera). The wheel button's own wheel goes
-    // first, so it wins a button both wheels have without a hold.
+    // A slot button pressed while its wheel is held: Y/X/B/A by default, the D-pad for the second
+    // wheel when both are on one button. Polled rather than taken from the game's input, which
+    // never sees the D-pad or the right stick as buttons (they're Move and the camera). The wheel
+    // button's own wheel goes first, so it wins a button both wheels have without a hold.
     [HideFromIl2Cpp]
     private void PollPadSlots()
     {
         if (MenuOpen || !GameplayInputActive())
             return;
-        LiveWheels(out bool spells, out bool weapons, out bool direct);
-        bool weaponsFirst = Swapped;
+        LiveWheels(out bool first, out bool second, out bool direct);
+        int main = MainWheel;
+        bool cycling = CycleLive;
         for (int pass = 0; pass < 2; pass++)
         {
-            bool weaponPass = (pass == 0) == weaponsFirst;
-            if (weaponPass && !HasWeapons)
+            int wheel = pass == 0 ? main : 1 - main;
+            if (wheel == 1 && !HasSecond)
                 continue;
-            bool held = weaponPass ? weapons : spells;
+            bool held = wheel == 1 ? second : first;
             if (!held && !direct)
                 continue;
-            var buttons = weaponPass ? Plugin.WeaponSlotButtons : Plugin.SlotButtons;
-            for (int slot = 0; slot < SlotLabels.Length; slot++)
+            for (int slot = wheel * PerWheel; slot < (wheel + 1) * PerWheel; slot++)
             {
-                string name = buttons[slot].Value;
+                string name = Plugin.SlotButtons[slot].Value;
+                // The D-pad can't be both: Bindings keeps slots off it while it switches.
+                if (cycling && name.StartsWith("dpad/", StringComparison.Ordinal))
+                    continue;
                 if ((!held && !IsDirect(name)) || !SlotPressed(name, out var button))
                     continue;
-                if (weaponPass)
-                {
-                    _pendingWeaponSlot = slot;
-                }
-                else
-                {
-                    _pendingSlot = slot;
-                    _pendingControl = button;
-                }
+                Press(slot, button);
                 if (held)
                     _lastWheelPressFrame = Time.frameCount;   // the wheel button won't replay its tap action
                 else
@@ -623,6 +644,142 @@ public partial class Wheel : MonoBehaviour
                 return;
             }
         }
+    }
+
+    // A slot's button or key went down: its weapon is switched to, its card cast (or, with
+    // SelectOnly, equipped). An empty slot counts as a card's, so the log says what was pressed.
+    [HideFromIl2Cpp]
+    private void Press(int slot, ButtonControl button)
+    {
+        if (_slotWeapons[slot] is not null)
+        {
+            if (_pendingWeaponSlot < 0)
+                _pendingWeaponSlot = slot;
+        }
+        else if (_pendingSlot < 0)
+        {
+            _pendingSlot = slot;
+            _pendingSelect = false;
+            _pendingControl = button;
+        }
+    }
+
+    // The D-pad switching (DpadCycle): up and down turn to the previous and next card on the wheel,
+    // left and right to the previous and next weapon, in slot order over both wheels. A card is
+    // only equipped, as the Tarot menu would: the Spell button casts it.
+    [HideFromIl2Cpp]
+    private bool CycleLive
+    {
+        get
+        {
+            string mode = Plugin.DpadCycle.Value;
+            return mode == Plugin.CycleAlways || (mode == Plugin.CycleWhileHeld && (_modifierDown || _weaponDown));
+        }
+    }
+
+    [HideFromIl2Cpp]
+    private void PollCycle()
+    {
+        if (!CycleLive || MenuOpen || !GameplayInputActive())
+            return;
+        var dpad = Gamepad.current?.dpad;
+        if (dpad == null)
+            return;
+        int cards = dpad.up.wasPressedThisFrame ? -1 : dpad.down.wasPressedThisFrame ? 1 : 0;
+        int weapons = dpad.left.wasPressedThisFrame ? -1 : dpad.right.wasPressedThisFrame ? 1 : 0;
+        if (cards == 0 && weapons == 0)
+            return;
+        if (_modifierDown || _weaponDown)
+            _lastWheelPressFrame = Time.frameCount;   // the wheel was used: no tap action on release
+
+        if (cards != 0 && _pendingSlot < 0)
+        {
+            var current = CurrentCard();
+            int slot = NextSlot(_slotSpells, current, cards);
+            if (slot >= 0)
+            {
+                _pendingSlot = slot;
+                _pendingSelect = true;
+                _pendingControl = null;
+            }
+            else
+            {
+                Plugin.Logger.LogDebug("[select] D-pad: no other card on the wheel");
+                ShowWheelOf(SlotOf(_slotSpells, current));
+            }
+        }
+        if (weapons != 0 && _pendingWeaponSlot < 0)
+        {
+            var current = _waitingWeapon ?? Inventory.GetEquippedWeapon();
+            int slot = NextSlot(_slotWeapons, current, weapons);
+            if (slot >= 0)
+            {
+                _pendingWeaponSlot = slot;
+            }
+            else
+            {
+                Plugin.Logger.LogDebug("[weapon] D-pad: no other weapon on the wheel");
+                ShowWheelOf(SlotOf(_slotWeapons, current));
+            }
+        }
+    }
+
+    // Rose's card: the one equipped, or the home card while another is on loan for a cast.
+    [HideFromIl2Cpp]
+    private SpellItemData CurrentCard() =>
+        Plugin.KeepHomeCard.Value && _home != null ? _home : Inventory?.GetEquippedSpell();
+
+    // The slots the pad reaches: the second wheel's only while it is on.
+    [HideFromIl2Cpp]
+    private static bool SlotInUse(int slot) => slot < PerWheel || Plugin.SecondWheel.Value;
+
+    [HideFromIl2Cpp]
+    private static int SlotOf(ItemData[] slots, ItemData item)
+    {
+        for (int slot = 0; slot < slots.Length; slot++)
+        {
+            if (SlotInUse(slot) && Cards.Same(slots[slot], item))
+                return slot;
+        }
+        return -1;
+    }
+
+    // The next filled slot after the one holding current (before it for step -1), going round.
+    // With current not on the wheel, the first one (the last for step -1). -1: there is no other.
+    [HideFromIl2Cpp]
+    private static int NextSlot(ItemData[] slots, ItemData current, int step)
+    {
+        int from = SlotOf(slots, current);
+        int start = from >= 0 ? from : step > 0 ? -1 : slots.Length;
+        for (int i = 1; i <= slots.Length; i++)
+        {
+            int slot = ((start + step * i) % slots.Length + slots.Length) % slots.Length;
+            if (slot == from)
+                break;
+            if (SlotInUse(slot) && slots[slot] is not null && !Cards.Same(slots[slot], current))
+                return slot;
+        }
+        return -1;
+    }
+
+    // The HUD shows this slot's wheel for a moment.
+    [HideFromIl2Cpp]
+    private void ShowWheelOf(int slot)
+    {
+        if (slot < 0)
+            return;
+        _usedWheel = slot / PerWheel;
+        _usedUntil = Time.unscaledTime + FlashSeconds;
+    }
+
+    // A slot was used. Its wheel shows for a moment when the HUD would show the other one, and for
+    // any weapon, as a weapon switch always did; a card cast from the wheel that already shows
+    // changes nothing (with the wheel only shown while held, it doesn't pop up for every key press).
+    [HideFromIl2Cpp]
+    private void NoteUse(int slot, bool always)
+    {
+        if (always || slot / PerWheel != MainWheel)
+            ShowWheelOf(slot);
     }
 
     // A stick pushed diagonally presses two directions; only the stronger one counts.
@@ -650,7 +807,7 @@ public partial class Wheel : MonoBehaviour
         var control = ctx.control;
         if (control == null || (control.name != "dpad" && control.parent?.name != "dpad"))
             return true;
-        return !SlotsLiveOn("dpad/");
+        return !CycleLive && !SlotsLiveOn("dpad/");
     }
 
     // Patches.cs right-stick filter: the same for the camera while a wheel has a live slot on the
@@ -669,14 +826,20 @@ public partial class Wheel : MonoBehaviour
     [HideFromIl2Cpp]
     private bool SlotsLiveOn(string prefix)
     {
-        LiveWheels(out bool spells, out bool weapons, out bool direct);
-        return ((spells || direct) && Uses(Plugin.SlotButtons, prefix)) ||
-            ((weapons || direct) && HasWeapons && Uses(Plugin.WeaponSlotButtons, prefix));
+        LiveWheels(out bool first, out bool second, out bool direct);
+        return ((first || direct) && Uses(0, prefix)) || ((second || direct) && HasSecond && Uses(1, prefix));
     }
 
     [HideFromIl2Cpp]
-    private static bool Uses(ConfigEntry<string>[] slots, string prefix) =>
-        Array.Exists(slots, s => s.Value.StartsWith(prefix, StringComparison.Ordinal));
+    private static bool Uses(int wheel, string prefix)
+    {
+        for (int slot = wheel * PerWheel; slot < (wheel + 1) * PerWheel; slot++)
+        {
+            if (Plugin.SlotButtons[slot].Value.StartsWith(prefix, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
 
     [HideFromIl2Cpp]
     private void TrackModifier()
@@ -697,26 +860,23 @@ public partial class Wheel : MonoBehaviour
         _modifierDownFrame = Time.frameCount;
         // No Settings.Reload() here: it could revert unsaved MODS-menu edits.
         RefreshSlots();
-        RefreshWeapons();
         Plugin.Logger.LogDebug(
             $"[wheel] {Plugin.Modifier.Value} down: gameplay input {GameplayInputActive()} " +
             $"(listening {_input._isListeningUnityInput}, Player map {PlayerMapEnabled()}, time scale {Time.timeScale:0.##})");
     }
 
-    // Gameplay only: in menus the number keys switch sub-tabs.
+    // Gameplay only: in menus the number keys switch sub-tabs. No hold on the keyboard, so all 8
+    // keys are live.
     [HideFromIl2Cpp]
     private void PollSlotKeys()
     {
-        if (MenuOpen || !GameplayInputActive())
+        if ((_pendingSlot >= 0 && _pendingWeaponSlot >= 0) || MenuOpen || !GameplayInputActive())
             return;
-        for (int slot = 0; slot < SlotLabels.Length; slot++)
+        for (int slot = 0; slot < SlotCount; slot++)
         {
-            if (Keys.Pressed(Plugin.SlotKeys[slot].Value))
-            {
-                _pendingSlot = slot;
-                _pendingControl = Keys.Control(Plugin.SlotKeys[slot].Value);
-                return;
-            }
+            string key = Plugin.SlotKeys[slot].Value;
+            if (SlotInUse(slot) && Keys.Pressed(key))
+                Press(slot, Keys.Control(key));
         }
     }
 
@@ -771,21 +931,21 @@ public partial class Wheel : MonoBehaviour
         }
     }
 
+    // select: the press only equips the card (the D-pad's up and down), whatever SelectOnly says.
     [HideFromIl2Cpp]
-    private void StartCast(int slot)
+    private void StartCast(int slot, bool select)
     {
         var inventory = Inventory;
         RefreshSlots();
         var spell = _slotSpells[slot];
         if (spell == null)
         {
-            Plugin.Logger.LogInfo($"[cast] {SlotLabels[slot]}: no card in this slot");
+            Plugin.Logger.LogInfo($"[cast] {SlotName(slot)}: no card in this slot");
             return;
         }
 
-        if (Swapped)
-            _showSpellsUntil = Time.unscaledTime + FlashSeconds;
-        if (Plugin.SelectOnly.Value)
+        NoteUse(slot, select);
+        if (select || Plugin.SelectOnly.Value)
         {
             Select(slot, spell);
             return;
@@ -795,7 +955,7 @@ public partial class Wheel : MonoBehaviour
         // out (Mirror Walk's mirror). Mana drained over time is left to the game.
         if (spell.manaConsumptionType == SpellItemData.ManaConsumptionType.Instant && Cost(spell) > Mana())
         {
-            Plugin.Logger.LogInfo($"[cast] {SlotLabels[slot]} {spell.itemID} not cast (not enough mana: {Mana():0}, cost {Cost(spell)})");
+            Plugin.Logger.LogInfo($"[cast] {SlotName(slot)} {spell.itemID} not cast (not enough mana: {Mana():0}, cost {Cost(spell)})");
             return;
         }
 
@@ -843,14 +1003,14 @@ public partial class Wheel : MonoBehaviour
         _home = spell;
         _onLoan = null;
         _loanSticky = false;
-        Plugin.Logger.LogInfo($"[select] {SlotLabels[slot]} {spell.itemID} equipped, was {previous?.itemID ?? "none"}");
+        Plugin.Logger.LogInfo($"[select] {SlotName(slot)} {spell.itemID} equipped, was {previous?.itemID ?? "none"}");
     }
 
     [HideFromIl2Cpp]
     private void TryCast()
     {
         var inventory = Inventory;
-        string what = $"{SlotLabels[_castSlot]} {_castSpell.itemID}";
+        string what = $"{SlotName(_castSlot)} {_castSpell.itemID}";
         if (!Cards.Same(inventory.GetEquippedSpell(), _castSpell))
         {
             Plugin.Logger.LogInfo($"[cast] {what} dropped: the equipped card changed");
@@ -910,7 +1070,7 @@ public partial class Wheel : MonoBehaviour
         var inventory = Inventory;
         if (inventory == null)
             return;
-        Cards.Resolve(inventory, _slotSpells);
+        Cards.Resolve(inventory, _slotItems, _slotSpells, _slotWeapons);
     }
 
     [HideFromIl2Cpp]
@@ -1002,11 +1162,10 @@ public partial class Wheel : MonoBehaviour
     {
         string mode = Plugin.HudVisibility.Value;
         bool inMenu = MenuOpen;
-        bool weapons = ShowingWeapons;
+        float now = Time.unscaledTime;
         // A wheel in use always shows, whatever hides it otherwise.
         bool inUse = _modifierDown || _weaponDown || _pageOpen || _waitingWeapon != null ||
-            Time.unscaledTime < _showWeaponsUntil || Time.unscaledTime < _flashUntil ||
-            Time.unscaledTime < _showSpellsUntil;
+            now < _usedUntil || now < _flashUntil;
         bool visible = !_hudBroken &&
             (inMenu || (mode != "Never" && GameplayInputActive() && (mode != "WhileHeld" || inUse)));
         // Built ahead: a new HUD is drawn for a few frames, fully transparent, so its icons,
@@ -1039,13 +1198,13 @@ public partial class Wheel : MonoBehaviour
                 _hud.SetVisible(_hudRehearsal > 0, true);
                 if (_hudRehearsal > 0)
                 {
-                    _hud.SetMerged(true);
-                    SetLetters(0, false);
-                    SetLetters(1, true);
+                    _hud.SetView(Hud.View.Both);
+                    SetLetters(0, 0);
+                    SetLetters(1, 1);
                     _hud.ShowLetters(true);
-                    _hud.Frame(false, 1f);
-                    ShowSpells(0, false);
-                    ShowWeapons(1, false);
+                    _hud.Frame(false, 1f, false);
+                    ShowWheel(0, 0, false);
+                    ShowWheel(1, 1, false);
                 }
                 return;
             }
@@ -1059,32 +1218,36 @@ public partial class Wheel : MonoBehaviour
 
             // Only when the game's own footer can't carry the prompts.
             _hud.SetHint(inMenu && !_nativePrompts ? MenuHint() : "");
-            // Merged, gameplay shows both wheels; the menus show the one being assigned.
-            bool merged = Merged && !inMenu;
-            _hud.SetMerged(merged);
-            _hud.SetPage(weapons && !merged);
-            SetLetters(0, weapons && !merged);
-            if (merged)
-                SetLetters(1, true);
             bool held = _assigning || (!inMenu && (_modifierDown || _weaponDown));   // RB switches tabs in menus
             // While assigning, the letters say which slot a press picks.
             string labels = Plugin.ButtonLabels.Value;
-            _hud.ShowLetters(_assigning || labels == "Always" || (labels == "WhileHeld" && held));
+            bool letters = _assigning || labels == "Always" || (labels == "WhileHeld" && held);
             float fade = Plugin.FollowGameHud.Value && !inMenu && !held && !inUse ? GameHud.Alpha() : 1f;
-            _hud.Frame(held, fade);
-            if (merged)
+
+            // With the D-pad switching, a wheel at rest shows only what Rose holds; a wheel in use
+            // shows itself, and so where a switch landed.
+            string cycle = Plugin.DpadCycle.Value;
+            if (cycle != Plugin.CycleOff && !inMenu && !inUse)
             {
-                ShowSpells(0, held);
-                ShowWeapons(1, held);
+                _hud.SetView(Hud.View.Held);
+                ShowHeld(letters && cycle == Plugin.CycleAlways && !Keys.KeyboardMode, fade);
+                return;
             }
-            else if (weapons)
-            {
-                ShowWeapons(0, held);
-            }
-            else
-            {
-                ShowSpells(0, held);
-            }
+
+            // Both wheels show where every slot has an input of its own: with the wheels on one
+            // button, and in the menus with the keyboard. Otherwise the menus show the wheel a slot
+            // button would fill.
+            bool both = Merged || (inMenu && AllSlotsInMenu);
+            int shown = ShownWheel;
+            _hud.SetView(both ? Hud.View.Both : shown == 1 ? Hud.View.Second : Hud.View.First);
+            SetLetters(0, both ? 0 : shown);
+            if (both)
+                SetLetters(1, 1);
+            _hud.ShowLetters(letters);
+            _hud.Frame(held, fade, !inMenu);
+            ShowWheel(0, both ? 0 : shown, held);
+            if (both)
+                ShowWheel(1, 1, held);
         }
         catch (Exception e)
         {
@@ -1094,33 +1257,61 @@ public partial class Wheel : MonoBehaviour
         }
     }
 
+    // One wheel's four slots. Gold: the equipped card (the home card while another is on loan) and
+    // the equipped weapon. Blue: a card that stays out, and a weapon switch waiting for the current
+    // attack to end.
     [HideFromIl2Cpp]
-    private void ShowSpells(int cluster, bool held)
+    private void ShowWheel(int cluster, int wheel, bool held)
     {
-        float mana = Mana();
-        var gold = Plugin.KeepHomeCard.Value && _home != null ? _home : Inventory?.GetEquippedSpell();
-        for (int slot = 0; slot < _slotSpells.Length; slot++)
-            _slotCosts[slot] = _slotSpells[slot] == null ? 0 : Cost(_slotSpells[slot]);
-        _hud.Refresh(cluster, _slotSpells, _slotCosts, mana, gold, _loanSticky ? _onLoan : null, held);
+        int first = wheel * PerWheel;
+        bool cards = false, weapons = false;
+        for (int slot = first; slot < first + PerWheel; slot++)
+        {
+            var spell = _slotSpells[slot];
+            _slotCosts[slot] = spell == null ? -1 : Cost(spell);
+            cards |= spell is not null;
+            weapons |= _slotWeapons[slot] is not null;
+        }
+        var inventory = Inventory;
+        ItemData goldCard = cards ? CurrentCard() : null;
+        ItemData goldWeapon = weapons ? inventory?.GetEquippedWeapon() : null;
+        _hud.Refresh(cluster, _slotItems, _slotWeapons, _slotCosts, first, cards ? Mana() : 0f, goldCard, goldWeapon,
+            _loanSticky ? _onLoan : null, _waitingWeapon, held);
     }
 
-    // Gold: the equipped weapon. Blue: a switch waiting for the current attack to end.
+    // The D-pad view: the weapon Rose holds and her card, each with the D-pad directions that
+    // change it.
     [HideFromIl2Cpp]
-    private void ShowWeapons(int cluster, bool held) =>
-        _hud.Refresh(cluster, _slotWeapons, null, 0f, Inventory?.GetEquippedWeapon(), _waitingWeapon, held);
-
-    // The slots' keys after the keyboard was used, the game's icons of their gamepad buttons otherwise.
-    [HideFromIl2Cpp]
-    private void SetLetters(int cluster, bool weapons)
+    private void ShowHeld(bool arrows, float fade)
     {
-        var labels = new string[SlotLabels.Length];
-        var colors = new Color[SlotLabels.Length];
-        var keys = weapons ? Plugin.WeaponKeys : Plugin.SlotKeys;
-        var buttons = weapons ? Plugin.WeaponSlotButtons : Plugin.SlotButtons;
-        for (int slot = 0; slot < labels.Length; slot++)
+        var inventory = Inventory;
+        var weapon = inventory?.GetEquippedWeapon();
+        var card = CurrentCard();
+        _heldWeapons[Hud.HeldWeaponSlot] = weapon;
+        _heldItems[Hud.HeldWeaponSlot] = weapon;
+        _heldItems[Hud.HeldCardSlot] = card;
+        _heldCosts[Hud.HeldCardSlot] = card == null ? -1 : Cost(card);
+        _heldLabels[Hud.HeldWeaponSlot] = arrows ? Glyphs.Tag("dpad/left") + Glyphs.Tag("dpad/right") : "";
+        _heldLabels[Hud.HeldCardSlot] = arrows ? Glyphs.Tag("dpad/up") + Glyphs.Tag("dpad/down") : "";
+        _hud.SetLetters(0, _heldLabels, White);
+        _hud.ShowLetters(arrows);
+        _hud.Frame(false, fade, false);
+        _hud.Refresh(0, _heldItems, _heldWeapons, _heldCosts, 0, card == null ? 0f : Mana(), card, weapon,
+            _loanSticky ? _onLoan : null, null, false);
+    }
+
+    // A wheel's slots: their keys after the keyboard was used, the game's icons of their gamepad
+    // buttons otherwise.
+    [HideFromIl2Cpp]
+    private void SetLetters(int cluster, int wheel)
+    {
+        var labels = new string[PerWheel];
+        var colors = new Color[PerWheel];
+        for (int i = 0; i < PerWheel; i++)
         {
-            labels[slot] = Keys.KeyboardMode ? Keys.Label(keys[slot].Value) : Glyphs.Tag(buttons[slot].Value);
-            colors[slot] = Keys.KeyboardMode ? Ui.TextColor : Color.white;
+            int slot = wheel * PerWheel + i;
+            labels[i] = Keys.KeyboardMode ? Keys.Label(Plugin.SlotKeys[slot].Value) : Glyphs.Tag(Plugin.SlotButtons[slot].Value);
+            colors[i] = Keys.KeyboardMode ? Ui.TextColor : Color.white;
         }
         _hud.SetLetters(cluster, labels, colors);
     }

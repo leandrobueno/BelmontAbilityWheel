@@ -25,17 +25,17 @@ internal static partial class Texts
 
     internal static readonly T SwapWheelsHint = new()
     {
-        ["en"] = "On: the wheel button alone opens the weapon wheel, and the weapon button (default RB + LB) opens the spell wheel. Needs a weapon on the wheel.",
-        ["fr"] = "Activé : le bouton de la roue seul ouvre la roue des armes, et le bouton d'armes (par défaut RB + LB) ouvre la roue des sorts. Il faut une arme sur la roue.",
-        ["de"] = "An: Die Radtaste allein öffnet das Waffenrad, die Waffentaste (Standard: RB + LB) das Zauberrad. Dafür muss eine Waffe auf dem Rad liegen.",
-        ["es"] = "Activado: el botón de la rueda solo abre la rueda de armas, y el botón de armas (por defecto RB + LB) abre la rueda de hechizos. Hace falta un arma en la rueda.",
-        ["it"] = "Attivato: il tasto della ruota da solo apre la ruota delle armi, e il tasto armi (predefinito RB + LB) apre la ruota degli incantesimi. Serve un'arma sulla ruota.",
-        ["pt-BR"] = "Ativado: o botão da roda sozinho abre a roda de armas, e o botão de armas (padrão RB + LB) abre a roda de feitiços. É preciso ter uma arma na roda.",
-        ["ru"] = "Вкл.: кнопка колеса сама открывает колесо оружия, а кнопка оружия (по умолчанию RB + LB) — колесо заклинаний. На колесе должно быть оружие.",
-        ["ja"] = "オン：ホイールボタンだけで武器のホイール、武器ボタン（初期設定 RB + LB）でスペルのホイールを開きます。ホイールに武器が必要です。",
-        ["ko"] = "켜기: 바퀴 버튼만 누르면 무기 바퀴가, 무기 버튼(기본 RB + LB)을 누르면 주문 바퀴가 열립니다. 바퀴에 무기가 있어야 합니다.",
-        ["zh-CN"] = "开启:单按轮盘键打开武器轮盘,武器键(默认 RB + LB)打开法术轮盘。轮盘中需要有武器。",
-        ["zh-TW"] = "開啟：單按輪盤鍵開啟武器輪盤，武器鍵（預設 RB + LB）開啟法術輪盤。輪盤中需要有武器。",
+        ["en"] = "On: the wheel button alone opens the second wheel, and the second wheel's button (default RB + LB) opens the first. Needs something on the second wheel.",
+        ["fr"] = "Activé : le bouton de la roue seul ouvre la seconde roue, et le bouton de la seconde roue (par défaut RB + LB) ouvre la première. Il faut quelque chose sur la seconde roue.",
+        ["de"] = "An: Die Radtaste allein öffnet das zweite Rad, die Taste des zweiten Rads (Standard: RB + LB) das erste. Dafür muss etwas auf dem zweiten Rad liegen.",
+        ["es"] = "Activado: el botón de la rueda solo abre la segunda rueda, y el botón de la segunda rueda (por defecto RB + LB) abre la primera. Hace falta algo en la segunda rueda.",
+        ["it"] = "Attivato: il tasto della ruota da solo apre la seconda ruota, e il tasto della seconda ruota (predefinito RB + LB) apre la prima. Serve qualcosa sulla seconda ruota.",
+        ["pt-BR"] = "Ativado: o botão da roda sozinho abre a segunda roda, e o botão da segunda roda (padrão RB + LB) abre a primeira. É preciso ter algo na segunda roda.",
+        ["ru"] = "Вкл.: кнопка колеса сама открывает второе колесо, а кнопка второго колеса (по умолчанию RB + LB) — первое. На втором колесе должно что-то быть.",
+        ["ja"] = "オン：ホイールボタンだけで2つ目のホイール、2つ目のホイールのボタン（初期設定 RB + LB）で1つ目のホイールを開きます。2つ目のホイールに何か入っている必要があります。",
+        ["ko"] = "켜기: 바퀴 버튼만 누르면 두 번째 바퀴가, 두 번째 바퀴 버튼(기본 RB + LB)을 누르면 첫 번째 바퀴가 열립니다. 두 번째 바퀴에 무언가 있어야 합니다.",
+        ["zh-CN"] = "开启:单按轮盘键打开第二轮盘,第二轮盘键(默认 RB + LB)打开第一轮盘。第二轮盘中需要有物品。",
+        ["zh-TW"] = "開啟：單按輪盤鍵開啟第二輪盤，第二輪盤鍵（預設 RB + LB）開啟第一輪盤。第二輪盤中需要有物品。",
     };
 
     internal static readonly T NoHold = new()
@@ -71,17 +71,17 @@ internal static partial class Texts
 
     internal static readonly T SelectOnlyHint = new()
     {
-        ["en"] = "On: a spell slot's button only equips its card, and your spell button casts it. Off: the slot's button casts it at once.",
-        ["fr"] = "Activé : le bouton d'un emplacement de sort équipe seulement sa carte, et votre bouton de sort la lance. Désactivé : le bouton de l'emplacement la lance aussitôt.",
-        ["de"] = "An: Die Taste eines Zauberplatzes rüstet seine Karte nur aus, und deine Zaubertaste wirkt sie. Aus: Die Platztaste wirkt sie sofort.",
-        ["es"] = "Activado: el botón de una casilla de hechizo solo equipa su carta, y tu botón de hechizo la lanza. Desactivado: el botón de la casilla la lanza al instante.",
-        ["it"] = "Attivato: il tasto di uno slot incantesimo equipaggia soltanto la sua carta, e il tuo tasto incantesimo la lancia. Disattivato: il tasto dello slot la lancia subito.",
-        ["pt-BR"] = "Ativado: o botão de um espaço de feitiço só equipa a carta, e o seu botão de feitiço a lança. Desativado: o botão do espaço a lança na hora.",
-        ["ru"] = "Вкл.: кнопка ячейки заклинания только выбирает карту, а применяет её ваша кнопка заклинания. Выкл.: кнопка ячейки сразу применяет заклинание.",
-        ["ja"] = "オン：スペルスロットのボタンはカードを装備するだけで、スペルボタンで使用します。オフ：スロットのボタンですぐに使用します。",
-        ["ko"] = "켜기: 주문 슬롯 버튼은 카드를 장착하기만 하고, 주문 버튼으로 사용합니다. 끄기: 슬롯 버튼으로 바로 사용합니다.",
-        ["zh-CN"] = "开启:法术位置的按键只装备对应卡牌,再用法术键施放。关闭:按下位置按键即施放。",
-        ["zh-TW"] = "開啟：法術位置的按鍵只裝備對應卡牌，再用法術鍵使用。關閉：按下位置按鍵即使用。",
+        ["en"] = "On: a slot's button only equips its card, and your spell button casts it. Off: the slot's button casts it at once.",
+        ["fr"] = "Activé : le bouton d'un emplacement équipe seulement sa carte, et votre bouton de sort la lance. Désactivé : le bouton de l'emplacement la lance aussitôt.",
+        ["de"] = "An: Die Taste eines Platzes rüstet seine Karte nur aus, und deine Zaubertaste wirkt sie. Aus: Die Platztaste wirkt sie sofort.",
+        ["es"] = "Activado: el botón de una casilla solo equipa su carta, y tu botón de hechizo la lanza. Desactivado: el botón de la casilla la lanza al instante.",
+        ["it"] = "Attivato: il tasto di uno slot equipaggia soltanto la sua carta, e il tuo tasto incantesimo la lancia. Disattivato: il tasto dello slot la lancia subito.",
+        ["pt-BR"] = "Ativado: o botão de um espaço só equipa a carta, e o seu botão de feitiço a lança. Desativado: o botão do espaço a lança na hora.",
+        ["ru"] = "Вкл.: кнопка ячейки только выбирает карту, а применяет её ваша кнопка заклинания. Выкл.: кнопка ячейки сразу применяет карту.",
+        ["ja"] = "オン：スロットのボタンはカードを装備するだけで、スペルボタンで使用します。オフ：スロットのボタンですぐに使用します。",
+        ["ko"] = "켜기: 슬롯 버튼은 카드를 장착하기만 하고, 주문 버튼으로 사용합니다. 끄기: 슬롯 버튼으로 바로 사용합니다.",
+        ["zh-CN"] = "开启:位置的按键只装备其中的卡牌,再用法术键施放。关闭:按下位置按键即施放。",
+        ["zh-TW"] = "開啟：位置的按鍵只裝備其中的卡牌，再用法術鍵使用。關閉：按下位置按鍵即使用。",
     };
 
     // New in 1.8.0.

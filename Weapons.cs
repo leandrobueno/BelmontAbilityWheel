@@ -8,17 +8,19 @@ using UnityEngine.InputSystem.Controls;
 
 namespace AbilityWheel;
 
-// The weapon page: hold the wheel button, then LB, and press Y/X/B/A (keyboard: the weapon keys)
-// to switch weapons. The weapon stays equipped, as if picked in the Equipment menu, and attacks
-// stay on X. LB is the potion, which is hold-to-drink, so it can't be a tap-or-hold button of its
-// own: by default it only opens the page when pressed while the wheel button is already down.
-// WeaponButton can instead give the page a button of its own, which works like the wheel button
-// (a tap replays its action), except LB, whose tap can't drink: in that mode LB never drinks.
+// The second wheel, and switching weapons. The second wheel: hold the wheel button, then LB, and
+// press Y/X/B/A (keyboard: the keys of slots 5-8). LB is the potion, which is hold-to-drink, so it
+// can't be a tap-or-hold button of its own: by default it only opens the second wheel when pressed
+// while the wheel button is already down. SecondButton can instead give the second wheel a button
+// of its own, which works like the wheel button (a tap replays its action), except LB, whose tap
+// can't drink: in that mode LB never drinks.
 //
-// Equipping unloads the old weapon's assets and destroys its attachments (Inventory.
-// EquipWeaponFromInventory -> UnequipWeaponInternal -> ItemData.UnloadRefs, ActiveItemData.
-// OnUnequipItem), which the game itself only ever does from the paused menu. So a switch waits
-// until every weapon action of Rose's is past its swing, and ends what's left of them first.
+// A slot with a weapon switches to it. The weapon stays equipped, as if picked in the Equipment
+// menu, and attacks stay on X. Equipping unloads the old weapon's assets and destroys its
+// attachments (Inventory.EquipWeaponFromInventory -> UnequipWeaponInternal -> ItemData.UnloadRefs,
+// ActiveItemData.OnUnequipItem), which the game itself only ever does from the paused menu. So a
+// switch waits until every weapon action of Rose's is past its swing, and ends what's left of them
+// first.
 public partial class Wheel
 {
     // A switch waits at most this long on one attack's swing (not counting while the attack
@@ -26,11 +28,9 @@ public partial class Wheel
     // Past either it's dropped, not forced.
     private const float WeaponWaitSeconds = 2f;
     private const float WeaponWaitMaxSeconds = 10f;
-    // How long the HUD shows the weapon page after a switch, so the new weapon can be seen.
-    private const float WeaponShowSeconds = 1.2f;
 
-    private readonly WeaponItemData[] _slotWeapons = new WeaponItemData[4];
-    private bool _pageOpen;
+    private readonly WeaponItemData[] _slotWeapons = new WeaponItemData[SlotCount];
+    private bool _pageOpen;            // the wheel that isn't the wheel button's own is held open
     private int _pendingWeaponSlot = -1;
     private WeaponItemData _waitingWeapon;
     private int _waitingSlot;
@@ -38,10 +38,9 @@ public partial class Wheel
     private float _waitClock;          // when the current blocking attack started counting
     private string _waitingAction;     // that attack's name
     private string _waitingFor;        // the same, with its frames, for the log
-    private float _showWeaponsUntil;
     private ActionInputState _attackState;
 
-    // A weapon button of its own (WeaponButton other than the wheel button then LB).
+    // A button of the second wheel's own (SecondButton other than the wheel button then LB).
     private bool _weaponDown;
     private float _weaponDownAt;
     private int _weaponDownFrame;
@@ -49,32 +48,46 @@ public partial class Wheel
     private bool _warnedSameButton;
     private bool _wheelTurned;   // TapToSwitch changed SwapWheels and the config file doesn't have it yet
 
+    // The second wheel is on and has something to offer. Until then its button keeps its normal
+    // action, LB included. A slot whose item the game unloaded with the room still counts.
     [HideFromIl2Cpp]
-    private bool HasWeapons => Plugin.WeaponPage.Value && !Array.TrueForAll(_slotWeapons, w => w == null);
+    private bool HasSecond
+    {
+        get
+        {
+            if (!Plugin.SecondWheel.Value)
+                return false;
+            for (int slot = PerWheel; slot < SlotCount; slot++)
+            {
+                if (_slotItems[slot] is not null)
+                    return true;
+            }
+            return false;
+        }
+    }
 
-    // A combination (default: the wheel button, then LB): its second button, while the weapon page
-    // is on, has a weapon to offer and isn't the wheel button itself.
+    // A combination (default: the wheel button, then LB): its second button, while the second wheel
+    // is on, has something to offer and isn't the wheel button itself.
     [HideFromIl2Cpp]
     private ButtonControl PageButton()
     {
-        var (held, pressed) = Bindings.WeaponCombo();
-        if (Merged || held == null || held != Plugin.Modifier.Value || pressed == Plugin.Modifier.Value || !HasWeapons)
+        var (held, pressed) = Bindings.SecondCombo();
+        if (Merged || held == null || held != Plugin.Modifier.Value || pressed == Plugin.Modifier.Value || !HasSecond)
             return null;
         return PadButton(pressed);
     }
 
-    // The weapon page's own button, if it has one and a weapon to offer. Until a weapon slot is
-    // filled the button keeps its normal action, LB included.
+    // The second wheel's own button, if it has one and something to offer.
     [HideFromIl2Cpp]
-    private ButtonControl WeaponButton()
+    private ButtonControl SecondButton()
     {
-        var (held, name) = Bindings.WeaponCombo();
-        if (Merged || held != null || !HasWeapons)
+        var (held, name) = Bindings.SecondCombo();
+        if (Merged || held != null || !HasSecond)
             return null;
         if (name == Plugin.Modifier.Value)
         {
             if (!_warnedSameButton)
-                Plugin.Logger.LogWarning($"[weapon] the weapon button is the wheel button ({name}): weapon wheel off");
+                Plugin.Logger.LogWarning($"[wheel] the second wheel's button is the wheel button ({name}): second wheel off");
             _warnedSameButton = true;
             return null;
         }
@@ -82,14 +95,14 @@ public partial class Wheel
         return PadButton(name);
     }
 
-    // Default mode: the page closes when either button is let go. LB stays held back from the
-    // game until it's released (see LetThrough), so letting go of the wheel button first never
-    // drinks a potion. Own button: the page is open while it's held, unless the wheel button was
-    // pressed after it.
+    // Default mode: the second wheel closes when either button is let go. LB stays held back from
+    // the game until it's released (see LetThrough), so letting go of the wheel button first never
+    // drinks a potion. Own button: the second wheel is open while it's held, unless the wheel
+    // button was pressed after it.
     [HideFromIl2Cpp]
     private void TrackPage()
     {
-        var button = WeaponButton();
+        var button = SecondButton();
         bool down = button != null && button.isPressed;
         if (down != _weaponDown)
         {
@@ -98,12 +111,12 @@ public partial class Wheel
             {
                 _weaponDownAt = Time.unscaledTime;
                 _weaponDownFrame = Time.frameCount;
-                RefreshWeapons();
+                RefreshSlots();
             }
             else
             {
                 // LB's own action is the hold-to-drink potion, which a tap can't do.
-                EndHold(_weaponHeldBack, _weaponDownAt, _weaponDownFrame, Bindings.WeaponCombo().Pressed != "leftShoulder");
+                EndHold(_weaponHeldBack, _weaponDownAt, _weaponDownFrame, Bindings.SecondCombo().Pressed != "leftShoulder");
             }
         }
         if (Merged)
@@ -111,11 +124,11 @@ public partial class Wheel
             _pageOpen = false;
             return;
         }
-        if (Bindings.WeaponCombo().Held == null)
+        if (Bindings.SecondCombo().Held == null)
         {
             bool open = _weaponDown && (!_modifierDown || _weaponDownFrame > _modifierDownFrame);
             if (open != _pageOpen)
-                Plugin.Logger.LogDebug($"[weapon] page {(open ? "open" : "closed")}");
+                Plugin.Logger.LogDebug($"[wheel] second wheel {(open ? "open" : "closed")}");
             _pageOpen = open;
             return;
         }
@@ -136,14 +149,14 @@ public partial class Wheel
             {
                 _pageOpen = true;
                 _lastWheelPressFrame = Time.frameCount;
-                Plugin.Logger.LogDebug("[weapon] page open");
+                Plugin.Logger.LogDebug("[wheel] second wheel open");
             }
             return;
         }
         if (page == null || !page.isPressed || !_modifierDown)
         {
             _pageOpen = false;
-            Plugin.Logger.LogDebug("[weapon] page closed");
+            Plugin.Logger.LogDebug("[wheel] second wheel closed");
         }
     }
 
@@ -166,9 +179,8 @@ public partial class Wheel
         _wheelTurned = true;
         _lastWheelPressFrame = Time.frameCount;
         // What was just used no longer decides which wheel shows.
-        _showWeaponsUntil = 0f;
-        _showSpellsUntil = 0f;
-        Plugin.Logger.LogInfo($"[wheel] turned: the wheel button now opens the {(Swapped ? "weapon" : "spell")} wheel");
+        _usedUntil = 0f;
+        Plugin.Logger.LogInfo($"[wheel] turned: the wheel button now opens the {(Swapped ? "second" : "first")} wheel");
     }
 
     [HideFromIl2Cpp]
@@ -190,36 +202,13 @@ public partial class Wheel
     }
 
     [HideFromIl2Cpp]
-    private void RefreshWeapons()
-    {
-        var inventory = Inventory;
-        if (inventory != null)
-            Cards.ResolveWeapons(inventory, _slotWeapons);
-    }
-
-    [HideFromIl2Cpp]
-    private void PollWeaponKeys()
-    {
-        if (MenuOpen || !GameplayInputActive())
-            return;
-        for (int slot = 0; slot < SlotLabels.Length; slot++)
-        {
-            if (Keys.Pressed(Plugin.WeaponKeys[slot].Value))
-            {
-                _pendingWeaponSlot = slot;
-                return;
-            }
-        }
-    }
-
-    [HideFromIl2Cpp]
     private void RequestWeapon(int slot)
     {
-        RefreshWeapons();
+        RefreshSlots();
         var weapon = _slotWeapons[slot];
         if (weapon == null)
         {
-            Plugin.Logger.LogInfo($"[weapon] {SlotLabels[slot]}: no weapon in this slot");
+            Plugin.Logger.LogInfo($"[weapon] {SlotName(slot)}: no weapon in this slot");
             return;
         }
         if (Cards.Same(weapon, Inventory.GetEquippedWeapon()))
@@ -227,7 +216,7 @@ public partial class Wheel
             if (_waitingWeapon != null)
                 Plugin.Logger.LogInfo($"[weapon] {_waitingWeapon.itemID} dropped: {weapon.itemID} is already equipped");
             _waitingWeapon = null;
-            Plugin.Logger.LogDebug($"[weapon] {SlotLabels[slot]} {weapon.itemID}: already equipped");
+            Plugin.Logger.LogDebug($"[weapon] {SlotName(slot)} {weapon.itemID}: already equipped");
             WatchFrames("no switch (already equipped)");
             return;
         }
@@ -236,7 +225,7 @@ public partial class Wheel
         _waitingSince = _waitClock = Time.unscaledTime;
         _waitingAction = null;
         _waitingFor = null;
-        _showWeaponsUntil = Time.unscaledTime + WeaponShowSeconds;
+        NoteUse(slot, true);
         UpdateWeaponSwitch();
     }
 
@@ -246,7 +235,7 @@ public partial class Wheel
         if (_waitingWeapon == null)
             return;
         var inventory = Inventory;
-        string what = $"{SlotLabels[_waitingSlot]} {_waitingWeapon.itemID}";
+        string what = $"{SlotName(_waitingSlot)} {_waitingWeapon.itemID}";
         float waited = Time.unscaledTime - _waitingSince;
         if (Cards.Same(inventory.GetEquippedWeapon(), _waitingWeapon))
         {
@@ -313,7 +302,7 @@ public partial class Wheel
             $"{(keep ? "" : ", the weapon taken off was unloaded")})");
         NoteEquip(previous, weapon, keep);
         _waitingWeapon = null;
-        _showWeaponsUntil = Time.unscaledTime + WeaponShowSeconds;
+        NoteUse(_waitingSlot, true);   // again from here, so the new weapon can be seen
         if (Plugin.TraceActions.Value)
             _traceUntil = Time.unscaledTime + TraceSeconds;
     }
@@ -371,24 +360,25 @@ public partial class Wheel
         _attackState = null;
         _pendingWeaponSlot = -1;
         _waitingWeapon = null;
-        _showWeaponsUntil = 0f;
         ForgetLoaded();
     }
 
-    // Which wheel the single-wheel HUD shows: the one being assigned in a menu, the wheel button's
-    // own wheel in gameplay, and the other one while it's open or a weapon was just switched.
+    // Which wheel the HUD shows when it shows one: in a menu the one a slot button would fill, in
+    // gameplay the wheel button's own, and the other one while it's open, a weapon switch on it
+    // waits, or one of its slots was just used.
     [HideFromIl2Cpp]
-    private bool ShowingWeapons
+    private int ShownWheel
     {
         get
         {
-            if (WeaponsMenuOpen)
-                return true;
-            if (SpellsMenuOpen)
-                return false;
-            if (Swapped)
-                return !_pageOpen && Time.unscaledTime >= _showSpellsUntil;
-            return _pageOpen || _waitingWeapon != null || Time.unscaledTime < _showWeaponsUntil;
+            if (MenuOpen)
+                return _menuWheel;
+            int main = MainWheel;
+            if (_pageOpen)
+                return 1 - main;
+            if (_waitingWeapon != null)
+                return _waitingSlot / PerWheel;
+            return Time.unscaledTime < _usedUntil ? _usedWheel : main;
         }
     }
 }

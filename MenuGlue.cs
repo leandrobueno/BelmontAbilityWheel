@@ -78,9 +78,10 @@ internal static class MenuGlue
                             page.Choice(row.Entry, label, row.Values, Choices(row), new BelmontUi.LocalizedText(row.Hint));
                             break;
                     }
-                    // Hidden with the wheels merged (VisibleWhen came late in 0.4: without it they stay shown).
-                    if (row.HiddenWhenMerged && canHide)
-                        HideWhenMerged(page);
+                    // Rows for the other way of opening the wheels are hidden (VisibleWhen came late in
+                    // 0.4: without it they stay shown).
+                    if (row.Shown != SettingRow.When.Always && canHide)
+                        ShowWhenMerged(page, row.Shown == SettingRow.When.Merged);
                 }
                 page.ResetButton();   // translated by the library
             });
@@ -90,8 +91,8 @@ internal static class MenuGlue
 
         // On its own, so a 0.4 build without VisibleWhen only fails here, when called, not the whole page.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void HideWhenMerged(BelmontUi.SettingsMenu page) =>
-            page.VisibleWhen(() => !Plugin.MergedWheels.Value);
+        private static void ShowWhenMerged(BelmontUi.SettingsMenu page, bool merged) =>
+            page.VisibleWhen(() => Plugin.MergedWheels.Value == merged);
 
         private static BelmontUi.BindingOptions Options(SettingRow row)
         {

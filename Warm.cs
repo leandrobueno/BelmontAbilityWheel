@@ -45,12 +45,7 @@ public partial class Wheel
     {
         if (item is null)
             return false;
-        foreach (var slot in _slotWeapons)
-        {
-            if (Cards.Same(slot, item))
-                return true;
-        }
-        foreach (var slot in _slotSpells)
+        foreach (var slot in _slotItems)
         {
             if (Cards.Same(slot, item))
                 return true;
@@ -66,7 +61,6 @@ public partial class Wheel
         if (_menuWasOpen && !open)
         {
             RefreshSlots();
-            RefreshWeapons();
             LoadWheelItems("a menu closed");
         }
         _menuWasOpen = open;
@@ -86,20 +80,16 @@ public partial class Wheel
             ItemData weaponHeld = Cards.Live<WeaponItemData>(inventory.GetEquippedWeapon());
             ItemData cardHeld = Cards.Live<SpellItemData>(inventory.GetEquippedSpell());
             var wanted = new Dictionary<string, ItemData>(StringComparer.OrdinalIgnoreCase);
-            if (Plugin.WeaponPage.Value)
+            // The second wheel's only while it is on.
+            for (int slot = 0; slot < SlotCount; slot++)
             {
-                foreach (var slot in _slotWeapons)
-                {
-                    var weapon = Cards.Live<WeaponItemData>(slot);
-                    if (weapon != null && weapon.itemID != null)
-                        wanted[weapon.itemID] = weapon;
-                }
-            }
-            foreach (var slot in _slotSpells)
-            {
-                var spell = Cards.Live<SpellItemData>(slot);
-                if (spell != null && spell.itemID != null)
-                    wanted[spell.itemID] = spell;
+                if (!SlotInUse(slot))
+                    continue;
+                ItemData item = _slotWeapons[slot] is not null
+                    ? Cards.Live<WeaponItemData>(_slotWeapons[slot])
+                    : Cards.Live<SpellItemData>(_slotSpells[slot]);
+                if (item != null && item.itemID != null)
+                    wanted[item.itemID] = item;
             }
 
             var dropped = new List<string>();
@@ -191,23 +181,16 @@ public partial class Wheel
     [HideFromIl2Cpp]
     private void ReviveSlotItem()
     {
-        for (int slot = 0; slot < _slotSpells.Length; slot++)
+        for (int slot = 0; slot < SlotCount; slot++)
         {
-            var spell = _slotSpells[slot];
-            if (spell is not null && spell == null)
-            {
-                _slotSpells[slot] = Cards.Live<SpellItemData>(spell);
-                return;
-            }
-        }
-        for (int slot = 0; slot < _slotWeapons.Length; slot++)
-        {
-            var weapon = _slotWeapons[slot];
-            if (weapon is not null && weapon == null)
-            {
-                _slotWeapons[slot] = Cards.Live<WeaponItemData>(weapon);
-                return;
-            }
+            var item = _slotItems[slot];
+            if (item is null || item != null)   // empty, or still there (Unity's check)
+                continue;
+            if (_slotWeapons[slot] is not null)
+                _slotItems[slot] = _slotWeapons[slot] = Cards.Live<WeaponItemData>(item);
+            else
+                _slotItems[slot] = _slotSpells[slot] = Cards.Live<SpellItemData>(item);
+            return;
         }
     }
 

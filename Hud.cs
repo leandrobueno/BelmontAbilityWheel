@@ -18,7 +18,18 @@ internal sealed class Hud
     private const float Border = 3f;
     private static readonly float Tip = Tile / Mathf.Sqrt(2f) - 12f;   // letter and cost, from the center
     private const float SpikeDrop = 16f;   // the gold card's cost, moved down off its top spike
-    private const float ClusterGap = 40f;  // between the spell and weapon wheels, side by side
+    private const float ClusterGap = 40f;  // between the two wheels, side by side
+    // The 4 diamonds of a wheel touch edge to edge, apart by Gap.
+    private static readonly float D = (Tile + Gap) / Mathf.Sqrt(2f);    // from the wheel's center to a diamond's
+    private static readonly float Half = D + Tile / Mathf.Sqrt(2f);     // from the wheel's center to a diamond's outer tip
+    private static readonly float Side = 2f * Half;
+
+    // What the HUD shows: one wheel (turning between the two dips the tiles), both side by side,
+    // or only what Rose holds, a weapon and a card (the D-pad view).
+    internal enum View { First, Second, Both, Held }
+    // The D-pad view's two tiles, of the first cluster's four: the left and the right one.
+    internal const int HeldWeaponSlot = 1;
+    internal const int HeldCardSlot = 2;
 
     private const float FadeOutSeconds = 0.3f;   // from solid to hidden, when the game HUD fades
     // The wheel fades and grows in when it appears, fades out when it goes, dips when it turns
@@ -53,6 +64,7 @@ internal sealed class Hud
 
     private sealed class Slot
     {
+        internal GameObject Root;
         internal Image[] Frame;           // plain tiles
         internal Image Diamond;           // native art: the frame, plus a blue rim and gold spikes
         internal Image Rim;
@@ -70,12 +82,14 @@ internal sealed class Hud
     }
 
     private readonly GameObject _canvas;
+    private readonly RectTransform _canvasRect;
     private readonly RectTransform _panel;
     private readonly CanvasGroup _group;
-    // 0-3: the wheel shown alone (spells or weapons); 4-7: the weapon wheel left of it when merged.
+    // 0-3: the wheel shown alone, or the first of two; 4-7: the second wheel, left of it when both show.
     private readonly Slot[] _slots = new Slot[8];
+    private readonly RectTransform _first;
     private readonly RectTransform _second;
-    private bool _merged;
+    private View _view = View.First;
     private readonly TextMeshProUGUI _hint;
     private string _hintText = "";
     private readonly Dictionary<string, Sprite> _icons = new();
@@ -83,10 +97,9 @@ internal sealed class Hud
     private bool _visible = true;
     private bool _canvasOn = true;
     private float _shown;            // 0 hidden .. 1 fully there
-    private bool _page;
     private float _pageFade = 1f;
     private float _heldScale = 1f;
-    private (float, float, float) _layout = (-1f, 0f, 0f);
+    private (float, float, float, float, float, bool) _layout = (-1f, 0f, 0f, 0f, 0f, false);
     private float _fade = 1f;
     private float _alpha = -1f;
     private readonly string[] _letters = { "", "" };
@@ -106,27 +119,32 @@ internal sealed class Hud
         _canvas.GetComponent<Canvas>().additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1 |
             AdditionalCanvasShaderChannels.Normal | AdditionalCanvasShaderChannels.Tangent;
 
-        _panel = Ui.NewRect("Panel", _canvas.transform, Vector2.zero, Vector2.zero);
-        _panel.anchorMin = _panel.anchorMax = _panel.pivot = new Vector2(1f, 0f);
+        _canvasRect = _canvas.GetComponent<RectTransform>();
+        // The panel is where the wheel goes: a wheel's size, in the bottom-right corner. Each wheel
+        // is sized (HudScale, a held wheel, appearing) from its own bottom-right corner, so the
+        // second one can stand anywhere left of the first (Frame).
+        var corner = new Vector2(1f, 0f);
+        _panel = Ui.NewRect("Panel", _canvas.transform, Vector2.zero, new Vector2(Side, Side));
+        _panel.anchorMin = _panel.anchorMax = _panel.pivot = corner;
         _group = _panel.gameObject.AddComponent<CanvasGroup>();
         _group.blocksRaycasts = false;
         _group.interactable = false;
 
-        // Centers of the 4 diamonds: touching edge to edge, apart by Gap.
-        float d = (Tile + Gap) / Mathf.Sqrt(2f);
-        float half = d + Tile / Mathf.Sqrt(2f);   // from the panel center to a diamond's outer tip
-        _panel.sizeDelta = new Vector2(2f * half, 2f * half);
-        Vector2[] centers = { new(0f, d), new(-d, 0f), new(d, 0f), new(0f, -d) };
+        Vector2[] centers = { new(0f, D), new(-D, 0f), new(D, 0f), new(0f, -D) };
 
         var font = Ui.FindFont();
-        var first = Ui.NewRect("Wheel", _panel, Vector2.zero, _panel.sizeDelta);
-        _second = Ui.NewRect("WeaponWheel", _panel, new Vector2(-2f * half - ClusterGap, 0f), _panel.sizeDelta);
+        _first = Ui.NewRect("Wheel", _panel, Vector2.zero, _panel.sizeDelta);
+        _second = Ui.NewRect("SecondWheel", _panel, Vector2.zero, _panel.sizeDelta);
+        _first.anchorMin = _first.anchorMax = _first.pivot = corner;
+        _second.anchorMin = _second.anchorMax = _second.pivot = corner;
+        _first.anchoredPosition = Vector2.zero;
+        _second.anchoredPosition = new Vector2(-Side - ClusterGap, 0f);
         _second.gameObject.SetActive(false);
         for (int slot = 0; slot < _slots.Length; slot++)
-            _slots[slot] = NewSlot(slot % 4, slot < 4 ? first : _second, centers[slot % 4], font);
+            _slots[slot] = NewSlot(slot % 4, slot < 4 ? _first : _second, centers[slot % 4], font);
 
         // In the Spells menu's bottom bar, left of the game's own "Back" prompt.
-        _hint = Ui.NewText("Hint", _panel, new Vector2(-430f, -half - 24f), new Vector2(760f, 34f), font, 26f, Ui.TextColor);
+        _hint = Ui.NewText("Hint", _panel, new Vector2(-430f, -Half - 24f), new Vector2(760f, 34f), font, 26f, Ui.TextColor);
         _hint.alignment = TextAlignmentOptions.Right;
         _hint.gameObject.SetActive(false);
 
@@ -142,7 +160,7 @@ internal sealed class Hud
         _hint.gameObject.SetActive(text.Length > 0);
     }
 
-    // Each slot's button or key, for the wheel shown alone (cluster 0) or the merged weapon wheel (1).
+    // Each tile's button or key: cluster 0 is the wheel shown alone (or the first of two), 1 the second.
     internal void SetLetters(int cluster, string[] labels, Color[] colors)
     {
         string joined = cluster + ":" + string.Join("|", labels);
@@ -154,15 +172,6 @@ internal sealed class Hud
             _slots[cluster * 4 + i].Letter.text = labels[i];
             _slots[cluster * 4 + i].Letter.color = colors[i];
         }
-    }
-
-    // Both wheels side by side: the weapon wheel (cluster 1) left of the spell wheel.
-    internal void SetMerged(bool merged)
-    {
-        if (merged == _merged)
-            return;
-        _merged = merged;
-        _second.gameObject.SetActive(merged);
     }
 
     internal void ShowLetters(bool show)
@@ -192,31 +201,46 @@ internal sealed class Hud
         }
     }
 
-    // Which wheel the single cluster shows; turning to the other one dips the tiles.
-    internal void SetPage(bool weapons)
+    // Changing what shows dips the tiles. The first cluster's tiles then get the other wheel's
+    // items, or what Rose holds, from Refresh.
+    internal void SetView(View view)
     {
-        if (weapons == _page)
+        if (view == _view)
             return;
-        _page = weapons;
+        _view = view;
+        _second.gameObject.SetActive(view == View.Both);
+        // The D-pad view is the left and right tiles only.
+        _slots[0].Root.SetActive(view != View.Held);
+        _slots[3].Root.SetActive(view != View.Held);
         if (_shown > 0f)
             _pageFade = 0f;
     }
 
     // fade: how visible the game's HUD is (1 = fully). The tiles follow it down over at least
     // FadeOutSeconds, so letting go of the modifier doesn't make them vanish at once, and come
-    // back at once.
-    internal void Frame(bool held, float fade)
+    // back at once. spread: the second wheel stands as far left as WheelGap says, rather than
+    // right beside the first (which it does in the menus, whose footer is in the way).
+    internal void Frame(bool held, float fade, bool spread)
     {
         float dt = Time.unscaledDeltaTime;
         _heldScale = Mathf.MoveTowards(_heldScale, held ? HeldScale : 1f, dt * (HeldScale - 1f) / HeldSeconds);
         float appear = Mathf.Lerp(AppearScale, 1f, Ease(_shown));
         // Set only on changes: touching the layout every frame makes Unity rebuild the UI.
-        var layout = (Plugin.HudScale.Value * _heldScale * appear, Plugin.HudOffsetX.Value, Plugin.HudOffsetY.Value);
+        var layout = (Plugin.HudScale.Value * _heldScale * appear, Plugin.HudOffsetX.Value, Plugin.HudOffsetY.Value,
+            spread ? Plugin.WheelGap.Value : 0f, _canvasRect.rect.width, _view == View.Held);
         if (layout != _layout)
         {
             _layout = layout;
-            _panel.localScale = new Vector3(layout.Item1, layout.Item1, 1f);
-            _panel.anchoredPosition = new Vector2(-layout.Item2, layout.Item3);
+            var (scale, offsetX, offsetY, gap, width, heldView) = layout;
+            _panel.anchoredPosition = new Vector2(-offsetX, offsetY);
+            _first.localScale = _second.localScale = new Vector3(scale, scale, 1f);
+            // The D-pad view's two tiles sit on the bottom edge, where the wheel's lowest tile ends.
+            _first.anchoredPosition = new Vector2(0f, heldView ? -D * scale : 0f);
+            // From right beside the first wheel (0) to the left side of the screen (1), where it is
+            // as far from the left edge as the first wheel is from the right edge.
+            float near = (Side + ClusterGap) * scale;
+            float far = width - 2f * offsetX - Side * scale;
+            _second.anchoredPosition = new Vector2(-(far > near ? Mathf.Lerp(near, far, gap) : near), 0f);
         }
 
         fade = Mathf.Clamp01(fade);
@@ -250,23 +274,27 @@ internal sealed class Hud
 
     private static float Ease(float t) => t * t * (3f - 2f * t);
 
-    // One wheel's 4 tiles: cluster 0 is the wheel shown alone, 1 the merged weapon wheel. costs is
-    // null for weapons, which cost nothing.
-    internal void Refresh(int cluster, ItemData[] cards, int[] costs, float mana, ItemData gold, ItemData active,
-        bool held)
+    // A cluster's 4 tiles, from the 4 slots starting at offset: cluster 0 is the wheel shown alone
+    // (or the first of two), 1 the second wheel. weapons has the slots' weapons again by their type
+    // (null where a slot has a card, or nothing); costs a card's cost, or -1 where there is none to
+    // show. Gold marks what Rose holds, a card and a weapon; blue (active) a card that stays out
+    // and a weapon switch that waits.
+    internal void Refresh(int cluster, ItemData[] items, WeaponItemData[] weapons, int[] costs, int offset, float mana,
+        ItemData goldCard, ItemData goldWeapon, ItemData activeCard, ItemData activeWeapon, bool held)
     {
         for (int i = 0; i < 4; i++)
         {
             var slot = _slots[cluster * 4 + i];
-            var card = cards[i];
+            var card = items[offset + i];
+            var weaponItem = weapons[offset + i];
+            bool weapon = weaponItem is not null;
             // A picture lost with the graphics device (a resolution change) is made again.
             bool pictureLost = slot.PictureTexture is not null && (slot.PictureTexture == null || !slot.PictureTexture.IsCreated());
             if ((!Cards.Same(card, slot.Card) && !(card == null && slot.Card == null)) || pictureLost)
             {
                 slot.Card = card;
                 slot.State = -1;
-                bool weapon = costs == null;
-                var picture = weapon && card != null && slot.Diamond != null ? Art.Picture(card.TryCast<WeaponItemData>()) : null;
+                var picture = weapon && card != null && slot.Diamond != null ? Art.Picture(weaponItem) : null;
                 var icon = card == null || picture != null ? null : IconFor(card);
                 slot.Icon.sprite = icon;
                 slot.PictureTexture = picture;
@@ -276,16 +304,19 @@ internal sealed class Hud
                     FitPicture(slot, picture);
                 else if (slot.Diamond != null && icon != null)
                     FitIcon(slot, icon, weapon);
+                else if (slot.Backdrop != null)
+                    slot.Backdrop.gameObject.SetActive(false);   // nothing of a weapon that was here stays behind
                 slot.Icon.enabled = icon != null;
                 // The native empty slot is just the dark diamond, as in the game's menus.
                 slot.Name.text = card == null ? slot.Diamond != null ? "" : "-"
                     : icon == null && picture == null ? Cards.DisplayName(card) : "";
             }
 
-            bool hasCost = costs != null;
-            bool affordable = card != null && (!hasCost || costs[i] <= mana);
-            bool isGold = Cards.Same(card, gold);
-            bool isActive = Cards.Same(card, active);
+            int cost = costs[offset + i];
+            bool hasCost = cost >= 0;
+            bool affordable = card != null && (!hasCost || cost <= mana);
+            bool isGold = Cards.Same(card, weapon ? goldWeapon : goldCard);
+            bool isActive = Cards.Same(card, weapon ? activeWeapon : activeCard);
             bool showCost = held && hasCost && card != null;
             int state = (affordable ? 1 : 0) | (isGold ? 2 : 0) | (showCost ? 4 : 0) | (isActive ? 8 : 0);
             if (state == slot.State && !showCost)
@@ -301,9 +332,9 @@ internal sealed class Hud
             }
             if (showCost)
             {
-                string cost = costs[i].ToString();
-                if (slot.Cost.text != cost)
-                    slot.Cost.text = cost;
+                string costText = cost.ToString();
+                if (slot.Cost.text != costText)
+                    slot.Cost.text = costText;
                 slot.Cost.color = affordable ? Color.white : new Color(1f, 0.45f, 0.45f);
             }
         }
@@ -410,7 +441,7 @@ internal sealed class Hud
     private Slot NewSlot(int index, RectTransform parent, Vector2 center, TMP_FontAsset font)
     {
         var root = Ui.NewRect("Slot" + (index + 1), parent, center, new Vector2(Tile, Tile));
-        var slot = new Slot();
+        var slot = new Slot { Root = root.gameObject };
 
         if (Art.Native)
             slot.Icon = NewNativeFrame(slot, root);

@@ -65,7 +65,7 @@ internal static partial class Texts
         ["zh-TW"] = "選中後按下要按住的輪盤鍵。輕按仍會執行該鍵原本的動作（RB：互動）。LT 是神聖之光，不建議使用。",
     };
 
-    internal static readonly T WeaponButtonBindHint = new()
+    internal static readonly T SecondButtonBindHint = new()
     {
         ["en"] = "Press a button, or hold the wheel button and press another (default RB + LB). LB alone never drinks a potion.",
         ["fr"] = "Appuyez sur un bouton, ou maintenez le bouton de la roue et appuyez sur un autre (par défaut RB + LB). LB seul ne boit jamais de potion.",

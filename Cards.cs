@@ -9,6 +9,7 @@ namespace AbilityWheel;
 internal static class Cards
 {
     private static string _lastLogged = "";
+    private static string _lastLoggedCards = "";
     private static string _lastLoggedWeapons = "";
 
     private static ItemsManager _itemsManager;
@@ -68,43 +69,60 @@ internal static class Cards
         return null;
     }
 
-    internal static void Resolve(Inventory inventory, SpellItemData[] slots)
+    // What each of the 8 slots holds: a card, a weapon, or nothing (an empty slot, or an ID Rose
+    // doesn't own). items has every slot's item; spells and weapons have it again by its type.
+    internal static void Resolve(Inventory inventory, ItemData[] items, SpellItemData[] spells, WeaponItemData[] weapons)
     {
-        var owned = Owned(inventory);
+        var ownedCards = Owned(inventory);
+        var ownedWeapons = OwnedWeapons(inventory);
         if (Plugin.AutoFillSlots.Value)
-            AutoFill(owned);
+            AutoFill(ownedCards);
 
-        for (int slot = 0; slot < slots.Length; slot++)
+        var line = new StringBuilder("[slots]");
+        for (int slot = 0; slot < items.Length; slot++)
         {
             string id = Plugin.Slots[slot].Value.Trim();
-            slots[slot] = id.Length == 0 ? null : Find(owned, id);
-        }
+            spells[slot] = id.Length == 0 ? null : Find(ownedCards, id);
+            weapons[slot] = id.Length == 0 || spells[slot] is not null ? null : Find(ownedWeapons, id);
+            items[slot] = spells[slot] is not null ? spells[slot] : weapons[slot];
 
-        // The config descriptions send players here for the card IDs.
-        var line = new StringBuilder("[cards] wheel");
-        for (int slot = 0; slot < slots.Length; slot++)
-        {
-            string id = Plugin.Slots[slot].Value.Trim();
-            line.Append($" {Wheel.SlotLabels[slot]}={(id.Length == 0 ? "empty" : id)}");
-            if (id.Length > 0 && slots[slot] == null)
+            if (slot % Wheel.PerWheel == 0)
+                line.Append(slot == 0 ? " first wheel:" : "; second wheel:");
+            line.Append($" {slot + 1}={(id.Length == 0 ? "empty" : id)}");
+            if (id.Length > 0 && items[slot] is null)
                 line.Append(" (not owned)");
         }
-        line.Append($"; owned: {string.Join(", ", owned.Select(s => s.itemID))}");
+
+        // The config descriptions send players here for the IDs.
+        string cards = $"[cards] owned: {string.Join(", ", ownedCards.Select(s => s.itemID))}";
+        string arms = $"[weapons] owned: {string.Join(", ", ownedWeapons.Select(w => w.itemID))}";
         if (line.ToString() != _lastLogged)
         {
             _lastLogged = line.ToString();
             Plugin.Logger.LogInfo(_lastLogged);
         }
+        if (cards != _lastLoggedCards)
+        {
+            _lastLoggedCards = cards;
+            Plugin.Logger.LogInfo(cards);
+        }
+        if (arms != _lastLoggedWeapons)
+        {
+            _lastLoggedWeapons = arms;
+            Plugin.Logger.LogInfo(arms);
+        }
     }
 
+    // Only the first wheel: the second stays out of the way until the player fills one of its slots.
     private static void AutoFill(List<SpellItemData> owned)
     {
         var used = new HashSet<string>(
             Plugin.Slots.Select(s => s.Value.Trim()).Where(id => id.Length > 0),
             StringComparer.OrdinalIgnoreCase);
 
-        foreach (var entry in Plugin.Slots)
+        for (int slot = 0; slot < Wheel.PerWheel; slot++)
         {
+            var entry = Plugin.Slots[slot];
             if (entry.Value.Trim().Length > 0)
                 continue;
             var card = owned.FirstOrDefault(s => !used.Contains(s.itemID));
@@ -117,32 +135,6 @@ internal static class Cards
     }
 
     internal static List<WeaponItemData> OwnedWeapons(Inventory inventory) => OwnedOf<WeaponItemData>(inventory);
-
-    // No auto-fill: the weapon page stays out of the way until the player fills a slot.
-    internal static void ResolveWeapons(Inventory inventory, WeaponItemData[] slots)
-    {
-        var owned = OwnedWeapons(inventory);
-        for (int slot = 0; slot < slots.Length; slot++)
-        {
-            string id = Plugin.WeaponSlots[slot].Value.Trim();
-            slots[slot] = id.Length == 0 ? null : Find(owned, id);
-        }
-
-        var line = new StringBuilder("[weapons] wheel");
-        for (int slot = 0; slot < slots.Length; slot++)
-        {
-            string id = Plugin.WeaponSlots[slot].Value.Trim();
-            line.Append($" {Wheel.SlotLabels[slot]}={(id.Length == 0 ? "empty" : id)}");
-            if (id.Length > 0 && slots[slot] == null)
-                line.Append(" (not owned)");
-        }
-        line.Append($"; owned: {string.Join(", ", owned.Select(w => w.itemID))}");
-        if (line.ToString() != _lastLoggedWeapons)
-        {
-            _lastLoggedWeapons = line.ToString();
-            Plugin.Logger.LogInfo(_lastLoggedWeapons);
-        }
-    }
 
     internal static string DisplayName(ItemData item)
     {

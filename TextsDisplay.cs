@@ -106,21 +106,6 @@ internal static partial class Texts
         ["zh-CN"] = "以 1080p 像素计。", ["zh-TW"] = "以 1080p 像素計。",
     };
 
-    internal static readonly T SlotKeyHint = new()
-    {
-        ["en"] = "Casts that slot's spell at once; no hold needed on keyboard.",
-        ["fr"] = "Lance aussitôt le sort de cet emplacement ; pas besoin de maintenir au clavier.",
-        ["de"] = "Wirkt sofort den Zauber dieses Platzes; auf der Tastatur ohne Halten.",
-        ["es"] = "Lanza al instante el hechizo de esa casilla; con teclado no hace falta mantener nada.",
-        ["it"] = "Lancia subito l'incantesimo di quello slot; con la tastiera non serve tenere premuto nulla.",
-        ["pt-BR"] = "Lança na hora o feitiço desse espaço; no teclado não é preciso segurar nada.",
-        ["ru"] = "Сразу применяет заклинание этой ячейки; на клавиатуре ничего удерживать не нужно.",
-        ["ja"] = "そのスロットのスペルをすぐに使います。キーボードでは長押し不要です。",
-        ["ko"] = "해당 슬롯의 주문을 바로 사용합니다. 키보드에서는 누르고 있을 필요가 없습니다.",
-        ["zh-CN"] = "按下即施放该位置的法术,键盘无需按住轮盘键。",
-        ["zh-TW"] = "按下即使用該位置的法術，鍵盤無需按住輪盤鍵。",
-    };
-
     internal static readonly T AssignKey = new()
     {
         ["en"] = "Add to wheel key (keyboard)", ["fr"] = "Touche Ajouter à la roue (clavier)",

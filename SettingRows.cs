@@ -19,7 +19,9 @@ internal sealed class SettingRow
     internal bool Combos;   // the press-to-bind row also takes "held+pressed"
     internal bool AnyControl;      // the press-to-bind row takes every control of its device, not just Values
     internal string[] Reserved;    // except these
-    internal bool HiddenWhenMerged;   // only means something with the wheels apart
+    // Apart: only means something with each wheel on its own button. Merged: only with both on one.
+    internal enum When { Always, Apart, Merged }
+    internal When Shown;
     internal float Min, Max, Step;
     internal string Format;
     internal string[] Values;
@@ -44,6 +46,7 @@ internal sealed class SettingRow
 internal static class SettingRows
 {
     private static readonly string[] ShowValues = { "Always", "WhileHeld", "Never" };
+    private static readonly string[] CycleValues = { Plugin.CycleOff, Plugin.CycleWhileHeld, Plugin.CycleAlways };
 
     // Wheel visuals first, then the gamepad, then the keyboard.
     internal static List<SettingRow> All()
@@ -67,56 +70,52 @@ internal static class SettingRows
                 .WithNames(Array.ConvertAll(Plugin.ModifierChoices, Bindings.Name)),
             Toggle(Plugin.MergedWheels, Texts.Merged, Texts.MergedHint),
         };
+        // Both wheels only show together on one button.
+        var gap = Slider(Plugin.WheelGap, Texts.Gap, Texts.GapHint, 0f, 1f, 0.05f, "{0:0%}");
+        gap.Shown = SettingRow.When.Merged;
+        rows.Add(gap);
         rows.Add(Toggle(Plugin.NoHold, Texts.NoHold, Texts.NoHoldHint));
-        var weaponPage = Toggle(Plugin.WeaponPage, Texts.WeaponWheel, Texts.WeaponWheelHint);
-        weaponPage.HiddenWhenMerged = true;
-        rows.Add(weaponPage);
+        rows.Add(Choice(Plugin.DpadCycle, Texts.DpadCycle, Texts.DpadCycleHint, CycleValues,
+            new[] { Texts.Off, Texts.WhileHeld, Texts.Always }));
+        var secondWheel = Toggle(Plugin.SecondWheel, Texts.SecondWheel, Texts.SecondWheelHint);
+        secondWheel.Shown = SettingRow.When.Apart;
+        rows.Add(secondWheel);
         var swap = Toggle(Plugin.SwapWheels, Texts.SwapWheels, Texts.SwapWheelsHint);
-        swap.HiddenWhenMerged = true;
+        swap.Shown = SettingRow.When.Apart;
         rows.Add(swap);
 
-        var weaponButtons = new T[Plugin.WeaponButtonChoices.Length];
-        weaponButtons[0] = Texts.WheelThenLB;
-        for (int i = 1; i < weaponButtons.Length; i++)
-            weaponButtons[i] = new T { ["en"] = Bindings.Name(Plugin.WeaponButtonChoices[i]) };
-        var weaponButton = Pad(Plugin.WeaponButton, Texts.WeaponButton, Texts.WeaponButtonHint, Plugin.WeaponButtonChoices,
-            Texts.WeaponButtonBindHint);
-        weaponButton.Choices = weaponButtons;
-        weaponButton.Combos = true;
-        weaponButton.HiddenWhenMerged = true;
-        rows.Add(weaponButton);
+        var secondButtons = new T[Plugin.SecondButtonChoices.Length];
+        secondButtons[0] = Texts.WheelThenLB;
+        for (int i = 1; i < secondButtons.Length; i++)
+            secondButtons[i] = new T { ["en"] = Bindings.Name(Plugin.SecondButtonChoices[i]) };
+        var secondButton = Pad(Plugin.SecondButton, Texts.SecondButton, Texts.SecondButtonHint, Plugin.SecondButtonChoices,
+            Texts.SecondButtonBindHint);
+        secondButton.Choices = secondButtons;
+        secondButton.Combos = true;
+        secondButton.Shown = SettingRow.When.Apart;
+        rows.Add(secondButton);
         var tapToSwitch = Toggle(Plugin.TapToSwitch, Texts.TapToSwitch, Texts.TapToSwitchHint);
-        tapToSwitch.HiddenWhenMerged = true;
+        tapToSwitch.Shown = SettingRow.When.Apart;
         rows.Add(tapToSwitch);
 
         string[] buttonNames = Array.ConvertAll(Plugin.SlotButtonChoices, Bindings.Name);
-        for (int slot = 0; slot < Plugin.SlotButtons.Length; slot++)
+        for (int slot = 0; slot < Wheel.SlotCount; slot++)
         {
-            rows.Add(Pad(Plugin.SlotButtons[slot], Texts.Format(Texts.SpellSlotButton, Number(slot)),
-                Texts.SpellSlotButtonHint, Plugin.SlotButtonChoices).WithNames(buttonNames));
-        }
-        for (int slot = 0; slot < Plugin.WeaponSlotButtons.Length; slot++)
-        {
-            rows.Add(Pad(Plugin.WeaponSlotButtons[slot], Texts.Format(Texts.WeaponSlotButton, Number(slot)),
-                Texts.WeaponSlotButtonHint, Plugin.SlotButtonChoices).WithNames(buttonNames));
+            rows.Add(Pad(Plugin.SlotButtons[slot], Texts.Format(Texts.SlotButton, Number(slot)),
+                slot < Wheel.PerWheel ? Texts.SlotButtonHint : Texts.Slot2ButtonHint, Plugin.SlotButtonChoices)
+                .WithNames(buttonNames));
         }
 
         // Any key can be bound by pressing it. The lists are for Belmont UI 0.3, which only has
         // lists: a key set some other way is added, so the list can show it.
         rows.Add(Header(Texts.HeaderKeyboard));
-        string[] slotKeys = WithCurrent(Keys.SlotKeyChoices, Plugin.SlotKeys.Concat(Plugin.WeaponKeys));
+        string[] slotKeys = WithCurrent(Keys.SlotKeyChoices, Plugin.SlotKeys);
         string[] keyNames = slotKeys.Select(KeyName).ToArray();
         var slotKeyBindHint = Texts.Join(Texts.SlotKeyHint, Texts.AnyKey);
-        var weaponKeyBindHint = Texts.Join(Texts.WeaponKeyHint, Texts.AnyKey);
-        for (int slot = 0; slot < Wheel.SlotLabels.Length; slot++)
+        for (int slot = 0; slot < Wheel.SlotCount; slot++)
         {
             rows.Add(Key(Plugin.SlotKeys[slot], Texts.Format(Texts.SlotKey, Number(slot)), Texts.SlotKeyHint,
                 slotKeys, slotKeyBindHint).WithNames(keyNames));
-        }
-        for (int slot = 0; slot < Wheel.SlotLabels.Length; slot++)
-        {
-            rows.Add(Key(Plugin.WeaponKeys[slot], Texts.Format(Texts.WeaponKey, Number(slot)),
-                Texts.WeaponKeyHint, slotKeys, weaponKeyBindHint).WithNames(keyNames));
         }
         string[] assignKeys = WithCurrent(Keys.AssignKeyChoices, new[] { Plugin.AssignKey });
         var assignKey = Key(Plugin.AssignKey, Texts.AssignKey, Texts.AssignKeyHint, assignKeys,
@@ -127,7 +126,8 @@ internal static class SettingRows
         return rows;
     }
 
-    // Slots are numbered 1-4 on the page; the config keeps its Y/X/B/A names.
+    // Slots are numbered 1-8 on the page (the first wheel's four, then the second's); the config
+    // keeps its Y/X/B/A names.
     private static string Number(int slot) => (slot + 1).ToString();
 
     private static SettingRow Toggle(ConfigEntryBase entry, T label, T hint) =>
